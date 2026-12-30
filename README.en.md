@@ -13,7 +13,7 @@ Bilibili Accelerator measures how fast the player is actually downloading. If th
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-en-dark.png">
-    <img src="docs/assets/panel-en-light.png" alt="The panel, showing smooth playback, a switch to a mainland server and the live download speed" width="340">
+    <img src="docs/assets/panel-en-light.png" alt="The panel, showing smooth playback, a switch to a mainland server and the download speed before and after it" width="380">
   </picture>
   <br><sub>The control panel, with demo speeds</sub>
 </p>
@@ -43,31 +43,32 @@ Bilibili Accelerator measures how fast the player is actually downloading. If th
    - Chrome and Edge: on the extensions page, open the script manager's **Details** and turn on **Allow user scripts**. If the option is missing, turn on **Developer mode** or update the browser.
    - Safari: enable Userscripts in Safari Settings and allow it on `bilibili.com`.
 3. **[Install the script from Greasy Fork](https://greasyfork.org/en/scripts/582026-bilibili-accelerator)**. It updates automatically. If Greasy Fork is unreachable, use the [GitHub copy](https://raw.githubusercontent.com/realzza/bilibili-accelerator/main/dist/bilibili-accelerator.user.js).
-4. Reload any open Bilibili tabs. A ⚡ in the lower-right corner means the script is running.
+4. Reload any open Bilibili tabs. A blue and pink play icon in the lower-right corner means the script is running.
 
 Chrome and Edge can also run it without a script manager: download this repository, turn on **Developer mode** on the extensions page, and load the `dist/extension` folder.
 
 ## Usage
 
-It works as installed. Click ⚡ to see the current server and download speed. These options are there if you need them:
+It works as installed. Click the icon in the lower-right corner to see the current server and download speed. The speed curve changes color when the video changes servers, so the speeds before and after are easy to compare. These options are there if you need them:
 
 | Option | What it does |
 | --- | --- |
 | Test other servers | Appears when a video stalls or its server is too slow, and compares servers right away |
 | Server | Picks by measurement by default; can be fixed to one server |
 | Stop bandwidth sharing | Keeps the page from using your upload bandwidth for P2P. Off by default; takes effect after a reload |
+| Colors | Seven sets; the icon and the panel change together |
 
-The ⚡ shows for a few seconds when a page opens, then fades. It returns when the video changes servers or stalls, or when you move the pointer to the lower-right corner. In web fullscreen only the pointer brings it back.
+The icon shows for a few seconds when a page opens, then fades. It returns when the video changes servers or stalls, or when you move the pointer to the lower-right corner. In web fullscreen only the pointer brings it back.
 
 ## FAQ
 
-**There is no ⚡ on the page**
+**There is no icon on the page**
 
 It fades when nothing needs attention, so move the pointer to the lower-right corner first. If it still doesn't appear, reload the page and check the permission in step 2 of the installation.
 
 **Videos still stall**
 
-Open **Advanced settings**, click **Copy report**, and post it to [Issues](https://github.com/realzza/bilibili-accelerator/issues) with the video URL and your region. The report contains no signed media addresses.
+Open **Advanced**, click **Copy report**, and post it to [Issues](https://github.com/realzza/bilibili-accelerator/issues) with the video URL and your region. The report contains no signed media addresses.
 
 **Does it work in the mobile or TV apps?**
 
@@ -79,14 +80,15 @@ Regional licensing, a damaged source file, or a fault in your own network.
 
 ## Releases
 
-**v0.5.2**: server switching now works on Bilibili's international pages and after changing episodes, and cached data no longer counts toward the peak download speed.
+**v0.6.0**: a new icon, a redesigned panel and seven color themes. The speed curve is colored by server, and the icon fades when nothing needs attention.
 
 <details>
 <summary>Earlier versions</summary>
 
 | Version | Main change |
 | --- | --- |
-| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | Status animations for the panel and the ⚡ badge |
+| [v0.5.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.2) | Switching works on international pages and after changing episodes |
+| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | Status animations for the panel and the badge |
 | [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | Servers chosen per video by measured speed, replacing the cached ranking and rotation |
 | [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | Fixed server became a dropdown with a custom address |
 | [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | Fixed stalls in background playback; candidates cover mainland and overseas servers |

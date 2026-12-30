@@ -13,7 +13,7 @@ Bilibili Accelerator 持续测量播放器的实际下载速度。原线路跟�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-zh-dark.png">
-    <img src="docs/assets/panel-zh-light.png" alt="面板显示播放流畅、已切换到大陆线路，以及实时下载速度" width="340">
+    <img src="docs/assets/panel-zh-light.png" alt="面板显示播放流畅、已切换到大陆线路，以及切换前后的下载速度" width="380">
   </picture>
   <br><sub>控制面板，画面中的速度为演示数据</sub>
 </p>
@@ -43,27 +43,28 @@ Bilibili Accelerator 持续测量播放器的实际下载速度。原线路跟�
    - Chrome、Edge：在扩展管理页打开脚本管理器的「详细信息」，开启「允许用户脚本」。没有该选项时，开启「开发者模式」或更新浏览器。
    - Safari：在 Safari 设置中启用 Userscripts，并允许其访问 `bilibili.com`。
 3. **[从 Greasy Fork 安装脚本](https://greasyfork.org/zh-CN/scripts/582026-bilibili-accelerator)**，后续版本自动更新。无法访问时使用 [GitHub 备用地址](https://raw.githubusercontent.com/realzza/bilibili-accelerator/main/dist/bilibili-accelerator.user.js)。
-4. 刷新已打开的 B 站页面。右下角出现 ⚡ 即安装成功。
+4. 刷新已打开的 B 站页面。右下角出现蓝粉色的播放图标即安装成功。
 
 Chrome 和 Edge 也可以不使用脚本管理器：下载本仓库，在扩展管理页开启「开发者模式」，加载 `dist/extension` 目录。
 
 ## 使用
 
-安装后自动生效，无需设置。点击 ⚡ 可查看当前线路和下载速度，以下选项按需使用：
+安装后自动生效，无需设置。点击右下角的图标可查看当前线路和下载速度。切换线路后，速度曲线换一种颜色，便于对比切换前后的速度。以下选项按需使用：
 
 | 选项 | 作用 |
 | --- | --- |
 | 测试其他线路 | 视频卡顿或线路速度不足时出现，立即比较各线路 |
 | 服务器 | 默认按实测选择，也可以固定使用某一条线路 |
 | 停止带宽共享 | 阻止网页通过 P2P 占用上传带宽，默认关闭，刷新后生效 |
+| 配色 | 七种，图标与面板同时改变 |
 
-⚡ 在页面打开后显示几秒，随后淡出，切换线路或卡顿时再次出现。将指针移到右下角可随时唤出。网页全屏时，只有指针移到右下角才会显示。
+图标在页面打开后显示几秒，随后淡出，切换线路或卡顿时再次出现。将指针移到右下角可随时唤出。网页全屏时，只有指针移到右下角才会显示。
 
 ## 常见问题
 
-**页面上没有 ⚡**
+**页面上没有图标**
 
-⚡ 平时处于淡出状态，将指针移到右下角即可显示。仍没有出现时，刷新页面，并检查安装步骤 2 的权限是否已开启。
+图标平时处于淡出状态，将指针移到右下角即可显示。仍没有出现时，刷新页面，并检查安装步骤 2 的权限是否已开启。
 
 **仍然卡顿**
 
@@ -79,14 +80,15 @@ Chrome 和 Edge 也可以不使用脚本管理器：下载本仓库，在扩展�
 
 ## 更新记录
 
-**v0.5.2**：在 B 站国际版页面和番剧换集后也能切换线路，下载速度峰值不再计入缓存数据。
+**v0.6.0**：更换图标，重新设计面板，提供七种配色。速度曲线按线路着色。无需留意时图标自动淡出。
 
 <details>
 <summary>历史版本</summary>
 
 | 版本 | 主要变化 |
 | --- | --- |
-| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | 面板和 ⚡ 按钮加入状态动效 |
+| [v0.5.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.2) | 国际版页面和番剧换集后也能切换线路 |
+| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | 面板和悬浮按钮加入状态动效 |
 | [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | 改为按每个视频的实测速度选择线路，取代缓存排名和逐个轮换 |
 | [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | 固定服务器改为下拉选择，可填写自定义地址 |
 | [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | 修复后台播放卡顿，候选线路覆盖境内外 |

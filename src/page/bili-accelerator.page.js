@@ -9,7 +9,7 @@
   }
   root.__BILI_ACCELERATOR_INSTALLED__ = true;
 
-  const VERSION = "0.5.2";
+  const VERSION = "0.6.0";
   const STORAGE_KEY = "biliAccelerator.config.v2";
   const LEGACY_KEY = "biliAccelerator.config.v1";
   // Per-host history of measured delivery, per region. It only orders the
