@@ -34,7 +34,7 @@ function playurl() {
 
 function loadEngine(opts) {
   const o = opts || {};
-  const src = ["../src/core/rewrite.js", "../src/core/routing.js", "../src/page/bili-accelerator.page.js"]
+  const src = ["../src/core/rewrite.js", "../src/core/routing.js", "../src/core/themes.js", "../src/page/bili-accelerator.page.js"]
     .map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
   let now = 1000;
   let seq = 1;

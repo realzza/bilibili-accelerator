@@ -8,14 +8,15 @@ const extensionDist = path.join(dist, "extension");
 const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const core = await readFile(path.join(root, "src/core/rewrite.js"), "utf8");
 const routing = await readFile(path.join(root, "src/core/routing.js"), "utf8");
+const themes = await readFile(path.join(root, "src/core/themes.js"), "utf8");
 const page = await readFile(path.join(root, "src/page/bili-accelerator.page.js"), "utf8");
 const content = await readFile(path.join(root, "src/extension/content.js"), "utf8");
 const manifest = JSON.parse(await readFile(path.join(root, "src/extension/manifest.json"), "utf8"));
 const popupHtml = await readFile(path.join(root, "src/extension/popup.html"), "utf8");
 const popupJs = await readFile(path.join(root, "src/extension/popup.js"), "utf8");
 // Chrome won't take SVG for extension icons, so src/extension/icons holds PNG
-// exports of docs/assets/logo.svg (logo-16.svg for the 16px one). The
-// userscript's @icon embeds the 48px one.
+// exports of docs/assets/logo.svg (logo-16.svg for the 16px one), made by
+// scripts/export-icons.mjs. The userscript's @icon embeds the 48px one.
 const scriptIcon = await readFile(path.join(root, "src/extension/icons/icon-48.png"));
 
 // package.json is the single source of truth for the release version; the page
@@ -44,12 +45,13 @@ const userscriptHeader = `// ==UserScript==
 await rm(dist, { recursive: true, force: true });
 await mkdir(extensionDist, { recursive: true });
 
-await writeFile(path.join(dist, "bilibili-accelerator.user.js"), `${userscriptHeader}\n${core}\n${routing}\n${page}\n`);
-await writeFile(path.join(extensionDist, "bili-accelerator.page.js"), `${core}\n${routing}\n${page}\n`);
+await writeFile(path.join(dist, "bilibili-accelerator.user.js"), `${userscriptHeader}\n${core}\n${routing}\n${themes}\n${page}\n`);
+await writeFile(path.join(extensionDist, "bili-accelerator.page.js"), `${core}\n${routing}\n${themes}\n${page}\n`);
 await writeFile(path.join(extensionDist, "content.js"), content);
 await writeFile(path.join(extensionDist, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 await writeFile(path.join(extensionDist, "popup.html"), popupHtml);
 await writeFile(path.join(extensionDist, "popup.js"), popupJs);
+await writeFile(path.join(extensionDist, "themes.js"), themes);
 const icons = new Set([...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]);
 for (const icon of icons) {
   await mkdir(path.dirname(path.join(extensionDist, icon)), { recursive: true });

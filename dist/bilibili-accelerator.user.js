@@ -13,7 +13,7 @@
 // @match        https://*.bilibili.tv/*
 // @run-at       document-start
 // @grant        none
-// @icon         data:image/png;base64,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
+// @icon         data:image/png;base64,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
 // ==/UserScript==
 
 (function initBiliAcceleratorCore(root, factory) {
@@ -46,18 +46,22 @@
     "upos-sz-mirrorhwov.bilivideo.com"
   ]);
 
-  // Panel appearance options. Keys only — the actual accent hexes and dark/light
-  // surface tokens live in the page UI; core just owns the allowed values so a
-  // stored or bridged config can be validated back to a known-good default.
+  // Panel appearance options. Keys only; the colours are in themes.js. Core
+  // owns the allowed values so a stored or bridged config can be validated.
   const ACCENT_KEYS = Object.freeze([
-    "bili",     // Bilibili blue (default — unchanged for existing users)
-    "teal",
-    "emerald",
-    "violet",
-    "pink",     // Little-TV pink
-    "sunset",
-    "graphite"
+    "duo",        // blue and pink, the default
+    "navy",
+    "vermilion",
+    "forest",
+    "indigo",
+    "wine",
+    "gold"
   ]);
+  // The accents of 0.3.0 to 0.5.2, each mapped to the theme closest to it.
+  const FORMER_ACCENTS = Object.freeze({
+    bili: "duo", teal: "forest", emerald: "forest", violet: "indigo",
+    pink: "wine", sunset: "vermilion", graphite: "navy"
+  });
   const THEME_MODES = Object.freeze(["system", "light", "dark"]);
 
   // UPOS mirrors a host swap can reach: every one accepts another UPOS host's
@@ -85,7 +89,7 @@
   const DEFAULT_CONFIG = Object.freeze({
     enabled: true,
     lang: "en",                                    // en | zh (UI language)
-    accent: "bili",                                // panel accent (see ACCENT_KEYS)
+    accent: "duo",                                 // colour theme (see ACCENT_KEYS)
     theme: "system",                               // system | light | dark surface
     mode: "bad-only",                              // bad-only | force | off
     selection: "auto",                             // auto | fixed
@@ -172,6 +176,9 @@
     }
     if (merged.lang !== "en" && merged.lang !== "zh") {
       merged.lang = DEFAULT_CONFIG.lang;
+    }
+    if (Object.prototype.hasOwnProperty.call(FORMER_ACCENTS, merged.accent)) {
+      merged.accent = FORMER_ACCENTS[merged.accent];
     }
     if (ACCENT_KEYS.indexOf(merged.accent) === -1) {
       merged.accent = DEFAULT_CONFIG.accent;
@@ -665,6 +672,7 @@
     CDN_HOSTS,
     CANDIDATE_POOL,
     ACCENT_KEYS,
+    FORMER_ACCENTS,
     THEME_MODES,
     DEFAULT_CONFIG,
     normalizeConfig,
@@ -1301,12 +1309,116 @@
   };
 });
 
+(function initBiliAcceleratorThemes(root, factory) {
+  const themes = factory();
+
+  if (typeof module === "object" && module.exports) {
+    module.exports = themes;
+  }
+
+  root.BiliAcceleratorThemes = themes;
+})(typeof globalThis !== "undefined" ? globalThis : window, function createThemes() {
+  "use strict";
+
+  // The mark and the colour themes, shared by the in-page panel and the
+  // extension popup. The mark is a play button cut in two by a wave that
+  // climbs from a low server to a high one. The upper piece stands for a
+  // server that keeps up and the lower one for a server that doesn't, and the
+  // panel uses the theme's two colours in the same sense.
+
+  // Paths in a 24-unit box. `outline` is the uncut button: the badge's rim
+  // follows it, so the rim stays closed where the wave meets the edge.
+  // docs/assets/logo.svg holds the full-size drawing.
+  const MARK = Object.freeze({
+    up: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L14.06 7.29A.42 .42 0 0 1 14.22 7.87L14.09 8.08A3.03 3.03 0 0 1 11.57 9.6A5.08 5.08 0 0 0 7.44 11.98A3.03 3.03 0 0 1 4.87 13.41L4.62 13.41A.42 .42 0 0 1 4.2 12.99Z",
+    down: "M4.2 15.88A.42 .42 0 0 1 4.62 15.46L4.87 15.46A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L15.99 8.89A.42 .42 0 0 1 16.57 8.74L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
+    outline: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z"
+  });
+
+  const CHAMPAGNE = "url(#ba-champagne) #f4dfa6";
+  const GOLD = "url(#ba-gold) #c2963f";
+
+  // Pairs are [light panel, dark panel].
+  //   fast   switches and the chart while the server keeps up
+  //   slow   the chart while it doesn't; both are 3:1 or better on the panel
+  //   act    fill of the action button, 4.5:1 or better against `on`
+  //   badge  rim, upper and lower piece; the same on every page
+  const THEMES = Object.freeze({
+    duo: {
+      fast: ["#0091cc", "#22b8f0"], slow: ["#e8557f", "#ff86a6"], act: ["#007db0", "#22b8f0"],
+      badge: { rim: "#ffffff", up: "#0b98d8", down: "#f2557f" }
+    },
+    navy: {
+      fast: ["#14295c", "#d5ecfb"], slow: ["#1a86d3", "#4aa8f0"],
+      badge: { rim: "#d5ecfb", up: "#14295c", down: "#1784d0" }
+    },
+    vermilion: {
+      fast: ["#1d1a18", "#fbf1e3"], slow: ["#e5431f", "#ff7f5a"],
+      badge: { rim: "#fbf1e3", up: "#1d1a18", down: "#f04a24" }
+    },
+    forest: {
+      fast: ["#0f6b54", "#5fd6b0"], slow: ["#e05a43", "#ff8f7a"],
+      badge: { rim: "#e3f3ea", up: "#0f6b54", down: "#e8624b" }
+    },
+    indigo: {
+      fast: ["#33256e", "#dcd2ff"], slow: ["#8364ec", "#a48cff"],
+      badge: { rim: "#ebe5ff", up: "#33256e", down: "#8364ec" }
+    },
+    wine: {
+      fast: ["#7a1537", "#ffd3df"], slow: ["#e0557f", "#ff86a8"],
+      badge: { rim: "#ffe6ed", up: "#7a1537", down: "#e55f87" }
+    },
+    // Black and gold: metallic pieces, gold on the buttons, a near-black dark
+    // panel, and a redder warning dot, because amber is too close to gold.
+    // Each gradient carries a flat colour to fall back on.
+    gold: {
+      fast: ["#0e0e0f", "#f4dfa6"], slow: ["#9c7628", "#cba04a"], on: ["#f4dfa6", "#17140c"],
+      mark: [["#0e0e0f", GOLD], [CHAMPAGNE, GOLD]],
+      badge: { rim: "#0e0e0f", up: CHAMPAGNE, down: GOLD },
+      warn: "#e4502a",
+      darkSurface: { "--ba-surface": "rgba(14,14,15,.975)", "--ba-card": "#151516", "--ba-border": "#2b2922" }
+    }
+  });
+
+  const ON = ["#ffffff", "#10161c"];
+  const WARN = "#e8910c";
+
+  // The gradients `gold` paints with. They have to be in the same document or
+  // shadow tree as the shapes that use them.
+  const GRADIENTS = "<svg width=\"0\" height=\"0\" style=\"position:absolute\" aria-hidden=\"true\"><defs>" +
+    "<linearGradient id=\"ba-champagne\" x1=\".25\" y1=\".07\" x2=\".75\" y2=\".93\"><stop stop-color=\"#fff3cf\"/><stop offset=\"1\" stop-color=\"#ecd08a\"/></linearGradient>" +
+    "<linearGradient id=\"ba-gold\" x1=\".41\" y1=\".01\" x2=\".59\" y2=\".99\"><stop stop-color=\"#e0b24e\"/><stop offset=\"1\" stop-color=\"#a87c2c\"/></linearGradient>" +
+    "</defs></svg>";
+
+  // The theme as CSS custom properties, for a light or a dark panel.
+  function colors(key, dark) {
+    const theme = Object.prototype.hasOwnProperty.call(THEMES, key) ? THEMES[key] : THEMES.duo;
+    const i = dark ? 1 : 0;
+    const mark = theme.mark ? theme.mark[i] : [theme.fast[i], theme.slow[i]];
+    return Object.assign({
+      "--ba-fast": theme.fast[i],
+      "--ba-slow": theme.slow[i],
+      "--ba-act": (theme.act || theme.fast)[i],
+      "--ba-on": (theme.on || ON)[i],
+      "--ba-up": mark[0],
+      "--ba-down": mark[1],
+      "--ba-badge-rim": theme.badge.rim,
+      "--ba-badge-up": theme.badge.up,
+      "--ba-badge-down": theme.badge.down,
+      "--ba-badge-warn": theme.warn || WARN
+    }, dark ? theme.darkSurface : null);
+  }
+
+  return { MARK, THEMES, GRADIENTS, colors };
+});
+
 (function installBiliAccelerator(root) {
   "use strict";
 
   const core = root.BiliAcceleratorCore;
   const routing = root.BiliAcceleratorRouting;
-  if (!core || !routing || root.__BILI_ACCELERATOR_INSTALLED__) {
+  const themes = root.BiliAcceleratorThemes;
+  if (!core || !routing || !themes || root.__BILI_ACCELERATOR_INSTALLED__) {
     return;
   }
   root.__BILI_ACCELERATOR_INSTALLED__ = true;
@@ -1393,34 +1505,43 @@
 
   let config = loadConfig();
 
-  function saveConfig(nextConfig) {
+  function saveConfig(nextConfig, fromExtension) {
     config = core.normalizeConfig(nextConfig);
     try {
       root.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
     } catch (_) {
       // storage may be unavailable; in-memory config still applies.
     }
+    // The extension keeps its own copy of the settings its popup shows, and
+    // sends it to every page that loads. Tell it about a change made here, or
+    // that copy would undo the change on the next page.
+    if (!fromExtension) {
+      tellExtension({ enabled: config.enabled, lang: config.lang, accent: config.accent });
+    }
+  }
+
+  function tellExtension(saved) {
+    if (typeof root.postMessage === "function") {
+      root.postMessage({ __biliAccel: "saved", config: saved }, root.location.origin);
+    }
   }
 
   // ---- panel appearance ---------------------------------------------------
 
-  // Accent presets keyed by core.ACCENT_KEYS. `hex` is the primary accent,
-  // `strong` the pressed/hover shade, `gradA`/`gradB` the ⚡ toggle gradient.
-  const ACCENT_PRESETS = {
-    bili:     { hex: "#00aeec", strong: "#0091cc", gradA: "#00b5f5", gradB: "#0091cc" },
-    teal:     { hex: "#0d9488", strong: "#0b7d73", gradA: "#14b8a6", gradB: "#0b7d73" },
-    emerald:  { hex: "#10b981", strong: "#0e9d6e", gradA: "#25c894", gradB: "#0e9d6e" },
-    violet:   { hex: "#7c5cff", strong: "#6544e0", gradA: "#8f74ff", gradB: "#6544e0" },
-    pink:     { hex: "#fb7299", strong: "#e85d86", gradA: "#ff86ab", gradB: "#e85d86" },
-    sunset:   { hex: "#f97316", strong: "#db5f0c", gradA: "#ff8a3d", gradB: "#db5f0c" },
-    graphite: { hex: "#46566a", strong: "#33404f", gradA: "#556579", gradB: "#33404f" }
-  };
+  // The two pieces of the mark. The header fills them with --ba-up and
+  // --ba-down, the badge with its own pair.
+  const MARK_PIECES = "<path class=\"ba-up\" d=\"" + themes.MARK.up + "\"/>" +
+    "<path class=\"ba-down\" d=\"" + themes.MARK.down + "\"/>";
+  // The mark 1.5 times larger inside the 40px badge, on a rim that follows
+  // the outline of the uncut play button.
+  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(2.6 1.9) scale(1.5)\">" +
+    "<path class=\"ba-rim\" d=\"" + themes.MARK.outline + "\"/>" + MARK_PIECES + "</g></svg>";
 
   // Header theme-toggle glyphs; swapped by updateAppearanceControls per resolved theme.
   const SUN_SVG = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-13a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0V5a1 1 0 0 1 1-1Zm0 14a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1ZM4 12a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm14 0a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2h-1a1 1 0 0 1-1-1ZM6.3 6.3a1 1 0 0 1 1.4 0l.7.7a1 1 0 1 1-1.4 1.4l-.7-.7a1 1 0 0 1 0-1.4Zm9.3 9.3a1 1 0 0 1 1.4 0l.7.7a1 1 0 1 1-1.4 1.4l-.7-.7a1 1 0 0 1 0-1.4Zm1.4-9.3a1 1 0 0 1 0 1.4l-.7.7a1 1 0 1 1-1.4-1.4l.7-.7a1 1 0 0 1 1.4 0ZM7.7 15.6a1 1 0 0 1 0 1.4l-.7.7a1 1 0 0 1-1.4-1.4l.7-.7a1 1 0 0 1 1.4 0Z\"/></svg>";
   const MOON_SVG = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z\"/></svg>";
 
-  // Surface tokens per resolved theme; the accent tokens are layered on top.
+  // Surface tokens per resolved theme; the colour theme is layered on top.
   // --ba-ink-soft is the lightest grey any text uses: 5.7:1 on the light panel
   // and 6.2:1 on a dark card.
   const SURFACES = {
@@ -1429,7 +1550,7 @@
       "--ba-border": "#e5eaf0", "--ba-border-in": "#d5dde5",
       "--ba-ink": "#17202a", "--ba-ink-strong": "#111827", "--ba-ink-mid": "#46515c",
       "--ba-ink-soft": "#5c6874",
-      "--ba-dot-bg": "#eef2f6", "--ba-dot": "#9aa6b2",
+      "--ba-dot-bg": "#eef2f6", "--ba-dot": "#9aa6b2", "--ba-badge-off": "#ffffff",
       "--ba-good-bg": "#e6f8ee", "--ba-good": "#19a974",
       "--ba-warn-bg": "#fff4e0", "--ba-warn": "#e8910c",
       "--ba-slider-off": "#c9d3dd", "--ba-panel-shadow": "rgba(21,32,43,.24)",
@@ -1440,7 +1561,7 @@
       "--ba-border": "#2b323d", "--ba-border-in": "#38414d",
       "--ba-ink": "#e8edf2", "--ba-ink-strong": "#f4f7fa", "--ba-ink-mid": "#b9c3ce",
       "--ba-ink-soft": "#97a3af",
-      "--ba-dot-bg": "#262d37", "--ba-dot": "#6f7b87",
+      "--ba-dot-bg": "#262d37", "--ba-dot": "#6f7b87", "--ba-badge-off": "#2a323b",
       "--ba-good-bg": "rgba(25,169,116,.16)", "--ba-good": "#2ed3a0",
       "--ba-warn-bg": "rgba(232,145,12,.16)", "--ba-warn": "#f0a838",
       "--ba-slider-off": "#3a434f", "--ba-panel-shadow": "rgba(0,0,0,.5)",
@@ -1450,7 +1571,7 @@
 
   // The speed canvas can't cheaply read CSS vars per frame, so applyTheme caches
   // the values it needs: accent for the line/fill, card for the endpoint halo.
-  const speedPaint = { accent: "#00aeec", accentRgb: "0,174,236", card: "#ffffff" };
+  const speedPaint = { accent: "#0091cc", accentRgb: "0,145,204", card: "#ffffff" };
 
   function resolveTheme() {
     if (config.theme === "light" || config.theme === "dark") {
@@ -1469,7 +1590,7 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(",");
   }
 
-  // Push the resolved accent + surface onto the shadow host as CSS custom
+  // Push the colour theme and the surface onto the shadow host as CSS custom
   // properties; the panel styles read them through var(). Custom properties
   // inherit across the shadow boundary, so setting them on the host is enough.
   function applyTheme() {
@@ -1477,23 +1598,16 @@
     if (!host) {
       return;
     }
-    const accent = ACCENT_PRESETS[config.accent] || ACCENT_PRESETS.bili;
     const theme = resolveTheme() === "dark" ? "dark" : "light";
-    const surface = SURFACES[theme];
+    const surface = Object.assign({}, SURFACES[theme], themes.colors(config.accent, theme === "dark"));
     Object.keys(surface).forEach(function (name) {
       host.style.setProperty(name, surface[name]);
     });
     // Native parts the panel doesn't draw itself (a scrollbar, a <select>'s
     // open list) follow the panel's theme rather than the page's.
     host.style.setProperty("color-scheme", theme);
-    const rgb = hexToRgb(accent.hex);
-    host.style.setProperty("--ba-accent", accent.hex);
-    host.style.setProperty("--ba-accent-strong", accent.strong);
-    host.style.setProperty("--ba-grad-a", accent.gradA);
-    host.style.setProperty("--ba-grad-b", accent.gradB);
-    host.style.setProperty("--ba-accent-shadow", "rgba(" + rgb + ",.42)");
-    speedPaint.accent = accent.hex;
-    speedPaint.accentRgb = rgb;
+    speedPaint.accent = surface["--ba-fast"];
+    speedPaint.accentRgb = hexToRgb(surface["--ba-fast"]);
     speedPaint.card = surface["--ba-card"];
     drawSpeed();
     updateAppearanceControls();
@@ -3430,8 +3544,8 @@
     return !!(host && host.shadowRoot && host.shadowRoot.querySelector(".ba-panel.open"));
   }
 
-  // The video just moved to another server: one ring leaves the badge and the
-  // bolt flickers. The panel is usually closed at that moment, so this is the
+  // The video just moved to another server: the mark opens along its wave and
+  // closes again. The panel is usually closed at that moment, so this is the
   // only sign of it. Skipped where it would not be seen, or is not wanted.
   function zapBadge() {
     const host = document.getElementById(BUTTON_ID);
@@ -3486,13 +3600,17 @@
     }
   }
 
-  // Off and live pages are the two states in which the script leaves the
-  // video alone.
+  // What the badge shows of the status. Off and live pages are the two states
+  // in which the script leaves the video alone.
+  const BADGE_CLASSES = { off: "ba-off", livePage: "ba-off", testing: "ba-testing", buffering: "ba-warn", slow: "ba-warn" };
+
   function markBadge(key) {
     const shadow = getShadow();
     const badge = shadow && shadow.querySelector(".ba-toggle");
     if (badge) {
-      badge.classList.toggle("ba-off", key === "off" || key === "livePage");
+      ["ba-off", "ba-testing", "ba-warn"].forEach(function (name) {
+        badge.classList.toggle(name, name === BADGE_CLASSES[key]);
+      });
     }
   }
 
@@ -3636,11 +3754,11 @@
       retest: "Test other servers",
       advShow: "Advanced settings",
       advHide: "Hide advanced",
-      fAccent: "Accent",
+      fAccent: "Colors",
       themeLight: "Light theme", themeDark: "Dark theme",
       accents: {
-        bili: "Bilibili Blue", teal: "Teal", emerald: "Emerald", violet: "Violet",
-        pink: "Pink", sunset: "Sunset", graphite: "Graphite"
+        duo: "Blue and pink", navy: "Navy", vermilion: "Vermilion", forest: "Forest and coral",
+        indigo: "Indigo and lavender", wine: "Wine and rose", gold: "Black and gold"
       },
       fServer: "Server", fWhen: "Apply to", fFixed: "Fixed server", fMcdn: "MCDN",
       selAuto: "Auto (by measurement)", selFixed: "Use a fixed server",
@@ -3693,11 +3811,11 @@
       retest: "测试其他线路",
       advShow: "高级设置",
       advHide: "收起高级设置",
-      fAccent: "主题色",
+      fAccent: "配色",
       themeLight: "浅色", themeDark: "深色",
       accents: {
-        bili: "哔哩蓝", teal: "青碧", emerald: "翠绿", violet: "星紫",
-        pink: "少女粉", sunset: "落日橙", graphite: "石墨灰"
+        duo: "蓝粉", navy: "浅蓝藏青", vermilion: "米底朱红", forest: "森绿珊瑚",
+        indigo: "靛紫薰衣草", wine: "酒红玫粉", gold: "至尊黑金"
       },
       fServer: "服务器", fWhen: "适用范围", fFixed: "固定服务器", fMcdn: "MCDN",
       selAuto: "自动（按实测选择）", selFixed: "使用固定服务器",
@@ -3867,7 +3985,7 @@
     setSegActive(shadow.getElementById("ba-lang-seg"), lang() === "zh" ? 1 : 0);
   }
 
-  // Reflect the stored accent + theme back onto the picker controls, and keep
+  // Reflect the stored colours + theme back onto the picker controls, and keep
   // the swatch tooltips localized. Safe to call before the panel exists.
   function updateAppearanceControls() {
     const shadow = getShadow();
@@ -3958,15 +4076,15 @@
     const wrap = document.createElement("div");
     wrap.className = "ba-swatches";
     core.ACCENT_KEYS.forEach(function (key) {
-      const preset = ACCENT_PRESETS[key];
-      if (!preset) {
-        return;
-      }
+      const badge = themes.THEMES[key].badge;
       const swatch = document.createElement("button");
       swatch.type = "button";
       swatch.className = "ba-sw";
       swatch.dataset.accent = key;
-      swatch.style.background = preset.hex;
+      swatch.innerHTML = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\">" +
+        "<circle cx=\"20\" cy=\"20\" r=\"19.5\" fill=\"" + badge.rim + "\" stroke=\"rgba(120,135,150,.45)\"/>" +
+        "<g transform=\"translate(5.6 4.4) scale(1.3)\"><path d=\"" + themes.MARK.up + "\" fill=\"" + badge.up + "\"/>" +
+        "<path d=\"" + themes.MARK.down + "\" fill=\"" + badge.down + "\"/></g></svg>";
       swatch.setAttribute("aria-pressed", key === config.accent ? "true" : "false");
       swatch.addEventListener("click", function () {
         saveConfig(Object.assign({}, config, { accent: key }));
@@ -4065,26 +4183,28 @@
       ":host(.ba-lifted){bottom:84px}",
       "*{box-sizing:border-box}",
       "button,input,select{font:inherit}",
-      ":focus-visible{outline:2px solid var(--ba-accent-strong);outline-offset:2px}",
-      ".ba-switch input:focus-visible+.ba-slider{outline:2px solid var(--ba-accent-strong);outline-offset:2px}",
-      // The rim is an inset shadow of one width all the way round. It used to
-      // be a translucent border plus a highlight along the top edge only, which
-      // left the ring bright and thick on top and faint at the bottom.
-      ".ba-toggle{position:relative;display:grid;place-items:center;width:40px;height:40px;border:none;border-radius:50%;background:linear-gradient(135deg,var(--ba-grad-a),var(--ba-grad-b));color:#fff;box-shadow:0 8px 22px var(--ba-accent-shadow),0 0 0 1px rgba(255,255,255,.34) inset;cursor:pointer;padding:0;transition:transform .16s ease,box-shadow .16s ease}",
-      ".ba-toggle:hover{transform:translateY(-1px);box-shadow:0 10px 28px var(--ba-accent-shadow),0 0 0 1px rgba(255,255,255,.34) inset}",
-      ".ba-toggle:active{transform:scale(.93)}",
-      ".ba-toggle svg{width:20px;height:20px;display:block}",
-      // Switched off, or a live page: the same bolt, grey on the panel's own
-      // surface, so it can't pass for a badge that is working.
-      ".ba-toggle.ba-off,.ba-toggle.ba-off:hover{background:var(--ba-card);color:var(--ba-dot);box-shadow:0 0 0 1px var(--ba-border-in) inset,0 2px 8px var(--ba-panel-shadow)}",
-      // The badge sits beside the video on every page, so it never loops. The
-      // bolt flickers once on hover, and once with a ring when zapBadge() marks
-      // a server switch.
-      ".ba-toggle:hover svg,.ba-toggle.ba-zap svg{animation:ba-strike .5s ease-out}",
-      ".ba-toggle.ba-zap:after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid var(--ba-accent);opacity:0;pointer-events:none;animation:ba-burst .8s cubic-bezier(.2,.6,.35,1)}",
-      "@keyframes ba-strike{0%,100%{transform:scale(1);opacity:1}18%{transform:scale(1.22) rotate(-6deg);opacity:.5}32%{opacity:1}46%{transform:scale(1.12) rotate(3deg);opacity:.65}62%{opacity:1}}",
-      // 1.8 keeps the ring inside the 18px between the badge and the viewport edge.
-      "@keyframes ba-burst{0%{opacity:.75;transform:scale(1)}100%{opacity:0;transform:scale(1.8)}}",
+      ":focus-visible{outline:2px solid var(--ba-act);outline-offset:2px}",
+      ".ba-switch input:focus-visible+.ba-slider{outline:2px solid var(--ba-act);outline-offset:2px}",
+      ".ba-toggle{position:relative;display:block;width:40px;height:40px;border:none;border-radius:50%;padding:0;background:none;cursor:pointer;transition:transform .16s ease}",
+      ".ba-toggle:hover{transform:translateY(-1px)}",
+      ".ba-toggle:active{transform:scale(.94)}",
+      ".ba-toggle svg{display:block;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 1px 1px rgba(20,32,43,.22)) drop-shadow(0 3px 6px rgba(20,32,43,.26))}",
+      ".ba-up{fill:var(--ba-up)}.ba-down{fill:var(--ba-down)}",
+      ".ba-toggle .ba-up{fill:var(--ba-badge-up)}.ba-toggle .ba-down{fill:var(--ba-badge-down)}",
+      ".ba-rim{fill:var(--ba-badge-rim);stroke:var(--ba-badge-rim);stroke-width:3.6;stroke-linejoin:round;transform-origin:10.2px 12px}",
+      // Off, and live pages, which the engine leaves alone: the same shape in
+      // grey, so it can't pass for a badge that is working.
+      ".ba-toggle.ba-off .ba-up,.ba-toggle.ba-off .ba-down{fill:#8693a0}.ba-toggle.ba-off .ba-rim{fill:var(--ba-badge-off);stroke:var(--ba-badge-off)}",
+      // Comparing servers: an arc circles the badge until the race is over,
+      // seconds at most. Stalled or slow: a dot, which stays still.
+      ".ba-toggle.ba-testing:before{content:'';position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(transparent 30%,var(--ba-fast));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:ba-spin 1s linear infinite}",
+      ".ba-toggle.ba-warn:after{content:'';position:absolute;right:3px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--ba-badge-warn);box-shadow:0 0 0 2px var(--ba-badge-off)}",
+      // The video moved to another server: the two pieces part and close once.
+      // The rim grows with them, by as much as keeps all three edges covered.
+      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-rim{animation:ba-part-rim .62s cubic-bezier(.3,.9,.3,1)}",
+      "@keyframes ba-part-up{38%{transform:translate(-1.1px,-1.9px)}}",
+      "@keyframes ba-part-down{38%{transform:translate(.55px,.95px)}}",
+      "@keyframes ba-part-rim{38%{transform:scale(1.183)}}",
       // Hidden by visibility, so it can fade and still can't be reached by the
       // pointer or by Tab while it is closed.
       ".ba-panel{display:flex;visibility:hidden;opacity:0;transform:translateY(8px) scale(.94);transform-origin:calc(100% - 20px) calc(100% + 28px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s .12s;flex-direction:column;position:absolute;right:0;bottom:48px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);padding:16px;border:1px solid var(--ba-border);border-radius:14px;background:var(--ba-surface);box-shadow:0 18px 46px var(--ba-panel-shadow);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px)}",
@@ -4097,18 +4217,18 @@
       ".ba-body::-webkit-scrollbar-track{background:transparent}",
       ".ba-body::-webkit-scrollbar-thumb{background:var(--ba-border-in);border-radius:4px}",
       ".ba-head{display:flex;align-items:center;gap:8px;margin-bottom:14px}",
-      ".ba-head>svg{width:18px;height:18px;color:var(--ba-accent);flex:0 0 auto}",
+      ".ba-mark{display:block;width:22px;height:22px;flex:0 0 auto;overflow:visible}",
       ".ba-seg{position:relative;display:inline-grid;grid-template-columns:32px 32px;height:24px;border:1px solid var(--ba-border-in);border-radius:8px;background:var(--ba-dot-bg);overflow:hidden;flex:0 0 auto}",
       ".ba-seg-end{margin-left:auto}",
-      ".ba-seg-thumb{position:absolute;z-index:0;top:0;bottom:0;left:0;width:50%;background:var(--ba-accent);border-radius:7px;transition:transform .2s cubic-bezier(.4,0,.2,1)}",
+      ".ba-seg-thumb{position:absolute;z-index:0;top:0;bottom:0;left:0;width:50%;background:var(--ba-act);border-radius:7px;transition:transform .2s cubic-bezier(.4,0,.2,1)}",
       ".ba-seg[data-active=\"1\"] .ba-seg-thumb{transform:translateX(100%)}",
       ".ba-seg-opt{position:relative;z-index:1;display:grid;place-items:center;border:none;background:none;padding:0;cursor:pointer;color:var(--ba-ink-soft);font-size:11px;font-weight:700;line-height:1;transition:color .18s ease}",
       ".ba-seg-opt svg{width:15px;height:15px;display:block}",
       // The pill clips its overflow, so its ring goes inside.
       ".ba-seg-opt:focus-visible{outline-offset:-3px;border-radius:7px}",
-      ".ba-seg-opt[aria-pressed=\"true\"]:focus-visible{outline-color:#fff}",
-      ".ba-seg-opt[aria-pressed=\"true\"]{color:#fff}",
-      "@media (prefers-reduced-motion:reduce){.ba-seg-thumb,.ba-panel,.ba-panel.open,.ba-adv,.ba-adv-body{transition:none!important}.ba-toggle:hover svg{animation:none}}",
+      ".ba-seg-opt[aria-pressed=\"true\"]:focus-visible{outline-color:var(--ba-on)}",
+      ".ba-seg-opt[aria-pressed=\"true\"]{color:var(--ba-on)}",
+      "@media (prefers-reduced-motion:reduce){.ba-seg-thumb,.ba-panel,.ba-panel.open,.ba-adv,.ba-adv-body{transition:none!important}.ba-toggle,.ba-toggle:before{transition:none;animation:none!important}}",
       ".ba-hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:4px 0 14px}",
       ".ba-dot{position:relative;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;margin-bottom:8px;background:var(--ba-dot-bg);transition:background-color .3s ease}",
       ".ba-dot:after{content:'';position:relative;width:14px;height:14px;border-radius:50%;background:var(--ba-dot);transition:background-color .3s ease}",
@@ -4142,7 +4262,7 @@
       ".ba-speed-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}",
       ".ba-speed-label{font-size:12px;font-weight:700;color:var(--ba-ink-mid)}",
       ".ba-speed-val{font-size:11px;color:var(--ba-ink-soft);white-space:nowrap}",
-      ".ba-speed-val b{font-size:17px;color:var(--ba-accent);font-weight:800;margin-right:3px;font-variant-numeric:tabular-nums}",
+      ".ba-speed-val b{font-size:17px;color:var(--ba-ink);font-weight:800;margin-right:3px;font-variant-numeric:tabular-nums}",
       ".ba-spd-canvas{display:block;width:100%;height:46px;margin-top:6px}",
       ".ba-spd-foot{font-size:11px;font-variant-numeric:tabular-nums;color:var(--ba-ink-soft);margin-top:4px}",
       ".ba-spd-empty{display:none;font-size:11px;color:var(--ba-ink-soft);padding:8px 0 4px;text-align:center}",
@@ -4157,12 +4277,11 @@
       ".ba-switch input{position:absolute;opacity:0;width:1px;height:1px}",
       ".ba-slider{position:absolute;inset:0;border-radius:999px;background:var(--ba-slider-off);cursor:pointer;transition:background .16s ease}",
       ".ba-slider:before{content:'';position:absolute;width:20px;height:20px;left:2px;top:2px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.22);transition:transform .16s ease}",
-      ".ba-switch input:checked+.ba-slider{background:var(--ba-accent)}",
-      ".ba-switch input:checked+.ba-slider:before{transform:translateX(18px)}",
-      ".ba-retest{display:none;width:100%;height:38px;margin-top:4px;border:1px solid var(--ba-accent);border-radius:10px;background:var(--ba-accent);color:#fff;font-size:13px;font-weight:700;cursor:pointer}",
-      ".ba-retest:hover{background:var(--ba-accent-strong);border-color:var(--ba-accent-strong)}",
+      ".ba-switch input:checked+.ba-slider{background:var(--ba-fast)}",
+      ".ba-switch input:checked+.ba-slider:before{transform:translateX(18px);background:var(--ba-on)}",
+      ".ba-retest{display:none;width:100%;height:38px;margin-top:4px;border:none;border-radius:10px;background:var(--ba-act);color:var(--ba-on);font-size:13px;font-weight:700;cursor:pointer}",
       ".ba-adv-toggle{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;flex:0 0 auto;margin-top:10px;padding-top:11px;border:none;border-top:1px solid var(--ba-border);background:none;color:var(--ba-ink-soft);font-size:11px;font-weight:650;cursor:pointer}",
-      ".ba-adv-toggle:hover{color:var(--ba-accent)}",
+      ".ba-adv-toggle:hover{color:var(--ba-ink)}",
       ".ba-adv{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s cubic-bezier(.3,.8,.3,1)}",
       ".ba-adv.open{grid-template-rows:1fr}",
       ".ba-adv-body{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .22s}",
@@ -4177,16 +4296,15 @@
       // Chromium, 8px in WebKit), so its text never lined up with a text input.
       // Dropping the native appearance removes the inset; the chevron is ours.
       ".ba-field select{-webkit-appearance:none;appearance:none;padding-right:26px;background-image:var(--ba-chevron);background-repeat:no-repeat;background-position:right 8px center;background-size:8px 5px}",
-      // Seven swatches take 182px, which fits beside the 96px caption even
-      // when a classic 17px scrollbar narrows the panel; at 22px the last one
-      // wrapped to a line of its own whenever Advanced was open.
-      ".ba-swatches{display:flex;align-items:center;gap:7px;min-height:32px;flex-wrap:wrap}",
-      ".ba-sw{width:20px;height:20px;border-radius:50%;padding:0;border:none;cursor:pointer;box-shadow:0 0 0 1px var(--ba-border-in) inset;transition:transform .12s ease}",
-      ".ba-sw:hover{transform:scale(1.12)}",
-      ".ba-sw[aria-pressed=\"true\"]{box-shadow:0 0 0 2px var(--ba-card),0 0 0 4px var(--ba-accent)}",
+      // Seven swatches take 184px, which fits beside the 96px caption even
+      // when a classic 17px scrollbar narrows the panel.
+      ".ba-swatches{display:flex;align-items:center;gap:5px;min-height:32px;flex-wrap:wrap}",
+      ".ba-sw{width:22px;height:22px;border-radius:50%;padding:0;border:none;background:none;cursor:pointer}",
+      ".ba-sw svg{display:block;width:100%;height:100%}",
+      ".ba-sw[aria-pressed=\"true\"]{box-shadow:0 0 0 1.5px var(--ba-surface),0 0 0 3px var(--ba-ink)}",
       ".ba-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}",
       ".ba-actions button{height:32px;border:1px solid var(--ba-border-in);border-radius:8px;background:var(--ba-card);color:var(--ba-ink);padding:0 11px;cursor:pointer;font-size:12px;font-weight:700}",
-      ".ba-actions button.primary{border-color:var(--ba-accent);background:var(--ba-accent);color:#fff}",
+      ".ba-actions button.primary{border-color:transparent;background:var(--ba-act);color:var(--ba-on)}",
       ".ba-mini{font-size:11px;color:var(--ba-ink-soft);margin:8px 0 0;line-height:1.4}"
     ].join("");
 
@@ -4196,7 +4314,7 @@
     toggle.title = "Bilibili Accelerator";
     toggle.setAttribute("aria-label", "Bilibili Accelerator");
     toggle.setAttribute("aria-expanded", "false");
-    toggle.innerHTML = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M13 2 4 14h7l-1 8 10-13h-7l1-7Z\"/></svg>";
+    toggle.innerHTML = BADGE_SVG;
     toggle.addEventListener("mouseenter", function () {
       badgeHovered = true;
       revealBadge();
@@ -4215,7 +4333,7 @@
       revealBadge();
     });
     toggle.addEventListener("animationend", function (event) {
-      if (event.animationName === "ba-burst") {
+      if (event.animationName === "ba-part-rim") {
         toggle.classList.remove("ba-zap");
       }
     });
@@ -4224,11 +4342,11 @@
     panel.className = "ba-panel";
     panel.id = PANEL_ID;
 
-    // Header: ⚡ mark + theme toggle (left), language toggle (right). The product
+    // Header: the mark + theme toggle (left), language toggle (right). The product
     // name is dropped — the mark carries identity and frees room for the toggle.
     const head = document.createElement("div");
     head.className = "ba-head";
-    head.innerHTML = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M13 2 4 14h7l-1 8 10-13h-7l1-7Z\"/></svg>";
+    head.innerHTML = "<svg class=\"ba-mark\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">" + MARK_PIECES + "</svg>";
 
     // Theme toggle (sun | moon). Tapping a side picks it explicitly; the thumb
     // sits on the resolved side until then. Default stays "system".
@@ -4557,7 +4675,11 @@
       closePanel();
     });
 
+    const gradients = document.createElement("div");
+    gradients.innerHTML = themes.GRADIENTS;
+
     shadow.appendChild(style);
+    shadow.appendChild(gradients);
     shadow.appendChild(panel);
     shadow.appendChild(toggle);
     document.documentElement.appendChild(host);
@@ -4577,8 +4699,16 @@
         return;
       }
       const data = event.data;
-      if (data && data.__biliAccel === "config" && data.config) {
-        saveConfig(Object.assign({}, config, data.config));
+      if (!data || data.__biliAccel !== "config" || !data.config) {
+        return;
+      }
+      // Colours picked before the extension kept a copy of them are only
+      // known here.
+      if (!data.config.accent && config.accent !== core.DEFAULT_CONFIG.accent) {
+        tellExtension({ accent: config.accent });
+      }
+      if (Object.keys(data.config).length) {
+        saveConfig(Object.assign({}, config, data.config), true);
         applyLang();
         applyTheme();
       }

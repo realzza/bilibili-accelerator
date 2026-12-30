@@ -28,18 +28,22 @@
     "upos-sz-mirrorhwov.bilivideo.com"
   ]);
 
-  // Panel appearance options. Keys only — the actual accent hexes and dark/light
-  // surface tokens live in the page UI; core just owns the allowed values so a
-  // stored or bridged config can be validated back to a known-good default.
+  // Panel appearance options. Keys only; the colours are in themes.js. Core
+  // owns the allowed values so a stored or bridged config can be validated.
   const ACCENT_KEYS = Object.freeze([
-    "bili",     // Bilibili blue (default — unchanged for existing users)
-    "teal",
-    "emerald",
-    "violet",
-    "pink",     // Little-TV pink
-    "sunset",
-    "graphite"
+    "duo",        // blue and pink, the default
+    "navy",
+    "vermilion",
+    "forest",
+    "indigo",
+    "wine",
+    "gold"
   ]);
+  // The accents of 0.3.0 to 0.5.2, each mapped to the theme closest to it.
+  const FORMER_ACCENTS = Object.freeze({
+    bili: "duo", teal: "forest", emerald: "forest", violet: "indigo",
+    pink: "wine", sunset: "vermilion", graphite: "navy"
+  });
   const THEME_MODES = Object.freeze(["system", "light", "dark"]);
 
   // UPOS mirrors a host swap can reach: every one accepts another UPOS host's
@@ -67,7 +71,7 @@
   const DEFAULT_CONFIG = Object.freeze({
     enabled: true,
     lang: "en",                                    // en | zh (UI language)
-    accent: "bili",                                // panel accent (see ACCENT_KEYS)
+    accent: "duo",                                 // colour theme (see ACCENT_KEYS)
     theme: "system",                               // system | light | dark surface
     mode: "bad-only",                              // bad-only | force | off
     selection: "auto",                             // auto | fixed
@@ -154,6 +158,9 @@
     }
     if (merged.lang !== "en" && merged.lang !== "zh") {
       merged.lang = DEFAULT_CONFIG.lang;
+    }
+    if (Object.prototype.hasOwnProperty.call(FORMER_ACCENTS, merged.accent)) {
+      merged.accent = FORMER_ACCENTS[merged.accent];
     }
     if (ACCENT_KEYS.indexOf(merged.accent) === -1) {
       merged.accent = DEFAULT_CONFIG.accent;
@@ -647,6 +654,7 @@
     CDN_HOSTS,
     CANDIDATE_POOL,
     ACCENT_KEYS,
+    FORMER_ACCENTS,
     THEME_MODES,
     DEFAULT_CONFIG,
     normalizeConfig,
