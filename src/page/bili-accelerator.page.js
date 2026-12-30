@@ -439,11 +439,16 @@
 
   // ---- interception -------------------------------------------------------
 
+  // Responses the fetch hook reads. For a body the page reads with
+  // response.json() this is the only hook it passes: that parse is native and
+  // never reaches JSON.parse on the page. The bangumi page reads an episode's
+  // playurl that way on an episode change, from /ogv/player/playview.
   function isInterestingFetch(input) {
     const url = requestUrlOf(input);
     return typeof url === "string" &&
       (url.includes("/x/player") ||
         url.includes("/pgc/player") ||
+        url.includes("/ogv/player") ||
         url.includes("playurl") ||
         url.includes("getRoomPlayInfo") ||
         url.includes("bilivideo"));
@@ -545,9 +550,12 @@
     };
   }
 
-  // XHR was the biggest coverage gap in v0.1.x: quality switches and some
-  // playurl paths use it. Rewrite the request URL on open() and the JSON body
-  // on load() via a responseText/response shim.
+  // The VOD player loads every fragment by XHR: open() rewrites the request
+  // URL, and send() reports the transfer to the speed graph and the routing
+  // engine. Response bodies are left alone. A playurl that arrives by XHR is
+  // read as text by the player's HTTP client (a bundled axios) and handed to
+  // JSON.parse, where patchJsonParse() rewrites it. Nothing on the site reads
+  // one with responseType "json"; a read like that is not covered.
   function patchXHR() {
     if (!NativeXHR) {
       return;
@@ -583,10 +591,6 @@
       const xhr = this;
       const meta = xhr.__baAccel || {};
       const isMedia = typeof meta.url === "string" && core.hasMediaSignal(meta.url);
-      const interesting = typeof meta.url === "string" &&
-        (meta.url.includes("playurl") || meta.url.includes("/x/player") ||
-          meta.url.includes("/pgc/player") || meta.url.includes("getRoomPlayInfo") ||
-          isMedia);
 
       // Count downloaded bytes for media segments (free via loadend.loaded) and
       // time send→loadend as the transfer duration for the throughput window.
@@ -618,45 +622,6 @@
         }
       }
 
-      if (config.enabled && interesting) {
-        xhr.addEventListener("load", function onLoad() {
-          try {
-            const ct = xhr.getResponseHeader && xhr.getResponseHeader("content-type");
-            if (ct && !ct.includes("json") && !ct.includes("text")) {
-              return;
-            }
-            const text = xhr.responseText;
-            if (!bodyHasSignal(text)) {
-              return;
-            }
-            const parsed = nativeJsonParse(text);
-            const tracker = { changed: false, rewrites: [] };
-            rewritePlayurl(parsed, tracker);
-            const live = core.filterLiveUrlInfo(parsed, config);
-            if (!tracker.changed && !live.changed) {
-              return;
-            }
-            const rewrittenText = JSON.stringify(parsed);
-            const shim = {
-              configurable: true,
-              get: function () { return rewrittenText; }
-            };
-            try { Object.defineProperty(xhr, "responseText", shim); } catch (_) {}
-            try {
-              Object.defineProperty(xhr, "response", {
-                configurable: true,
-                get: function () {
-                  return xhr.responseType === "json" ? parsed : rewrittenText;
-                }
-              });
-            } catch (_) {}
-            record(tracker.rewrites, "xhr");
-            record(live.rewrites, "xhr");
-          } catch (_) {
-            // leave the original response intact on any failure.
-          }
-        });
-      }
       return send.apply(this, arguments);
     };
   }
@@ -767,13 +732,17 @@
     } catch (_) {
       path = "";
     }
-    return /^\/(?:video|bangumi\/play|list|medialist\/play|festival|cheese\/play)\//.test(path || "");
+    // Bilibili now serves pages under a language prefix too (/zh-Hans/video/...,
+    // /zh-Hant/...); without it here the engine stood aside on every such page.
+    return /^\/(?:[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?\/)?(?:video|bangumi\/play|list|medialist\/play|festival|cheese\/play)\//
+      .test(path || "");
   }
 
   function newSession(cid) {
     return {
       cid,
       table: { cid, reps: {} },
+      drmCheck: false,       // the bangumi page's DRM test clip; see beginRequest
       requiredBps: 0,
       assigned: null,        // the host the player used first
       lastHost: null,        // the host of the latest video request
@@ -832,6 +801,7 @@
       return;
     }
     const session = sessionFor(table.cid);
+    session.drmCheck = routing.isDrmCheck(payload);
     // A refresh of the same video brings fresh signatures; take them.
     Object.keys(table.reps).forEach(function (key) {
       session.table.reps[key] = table.reps[key];
@@ -867,6 +837,15 @@
     const kind = rep ? rep.kind : (routing.AUDIO_ID_RE.test(routing.repIdOf(key) || "") ? "audio" : "video");
     const range = routing.parseRange(meta.range);
     const start = range ? range.start : 0;
+    // The DRM check reads the head of its clip's files and plays nothing, so
+    // those reads stay out of the engine the way live segments do. A request
+    // further into a file is playback, whatever its playurl looked like.
+    if (session.drmCheck) {
+      if (start === 0) {
+        return null;
+      }
+      session.drmCheck = false;
+    }
     const slot = key + "|" + start;
     const req = {
       xhr,
@@ -1633,7 +1612,6 @@
   const SPEED_SAMPLES = 60;       // ~60s of history at 1s resolution
   const SPEED_TICK_MS = 1000;
   const SPEED_WINDOW_MS = 3000;   // trailing window for active-throughput math
-  const MIN_TRANSFER_MS = 8;      // ignore sub-8ms reads (cache hits) as rate noise
   const speed = {
     mode: "speed",                // "speed" (Mbps) | "buffer" (seconds ahead)
     mbpsSeries: [],
@@ -1677,9 +1655,9 @@
       return;
     }
     speed.sawBytes = true;
-    // Near-instant reads are cache hits, not the network — counting them would
-    // spike the rate to absurd values, so only their "bytes seen" flag matters.
-    if (end - start >= MIN_TRANSFER_MS) {
+    // Cache reads are not the network. Counting one would put the peak in the
+    // thousands of Mbps, so only their "bytes seen" flag matters.
+    if (core.isLinkTransfer(bytes, end - start)) {
       speed.transfers.push({ start: start, end: end, bytes: bytes });
     }
   }

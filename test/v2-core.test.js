@@ -161,6 +161,18 @@ test("aggregateThroughput prorates a transfer straddling the window edge", () =>
   assert.equal(core.aggregateThroughput(straddling, 3100, 100), 80);
 });
 
+test("isLinkTransfer tells a download from a cache read", () => {
+  // Issue #46: an 8 MB 4K fragment replayed from cache in 9 ms read as a
+  // 7169.7 Mbps peak on a link doing 21.8 Mbps.
+  assert.equal(core.isLinkTransfer(8e6, 9), false);
+  // Small cached fragments finish inside the minimum duration.
+  assert.equal(core.isLinkTransfer(256 * 1024, 2), false);
+  // Real downloads count, up to a saturated gigabit line.
+  assert.equal(core.isLinkTransfer(8e6, 2900), true);
+  assert.equal(core.isLinkTransfer(8e6, 68), true);
+  assert.equal(core.isLinkTransfer(0, 100), false);
+});
+
 test("hostOf returns bare host[:port] and drops the query string", () => {
   assert.equal(
     core.hostOf("https://upos-sz-mirrorcos.bilivideo.com/x.m4s?mid=1&buvid=SECRET&upsig=tok"),

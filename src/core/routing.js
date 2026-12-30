@@ -112,13 +112,35 @@
 
   // ---- the session table ----------------------------------------------------
 
+  // Where a playurl keeps its DASH manifest. A video page has it in `data`. A
+  // bangumi page has it under `video_info`: in `result` for the playurl inline
+  // in the page, and in `data` for the one it fetches on an episode change.
   function dashContainers(payload) {
     if (!payload || typeof payload !== "object") {
       return [];
     }
-    return [payload.data, payload.result, payload.result && payload.result.video_info, payload]
+    const data = payload.data;
+    const result = payload.result;
+    return [data, data && data.video_info, result, result && result.video_info, payload]
       .filter(function (c) { return c && typeof c === "object" && c.dash && typeof c.dash === "object"; })
       .map(function (c) { return c.dash; });
+  }
+
+  // The bangumi page tests Widevine before it plays anything: a script asks
+  // /ogv/player/pre/check/drm for a playurl and reads the head of two of its
+  // files. The answer has an episode's shape, but it is a fixed test clip that
+  // nothing on the page plays. It is told apart by coming alone: `data` holds
+  // `video_info` and nothing else, where an episode's playurl also says which
+  // episode it is (`arc`). The DRM field is required as well and would not do
+  // alone, since a protected episode's playurl may carry it too.
+  function isDrmCheck(payload) {
+    const data = payload && typeof payload === "object" ? payload.data : null;
+    if (!data || typeof data !== "object") {
+      return false;
+    }
+    const info = data.video_info;
+    return Object.keys(data).length === 1 && !!info && typeof info === "object" &&
+      info.drm_tech_type != null;
   }
 
   // For every representation in a DASH playurl: its bitrate and the URL each
@@ -532,6 +554,7 @@
     repIdOf,
     parseRange,
     dashContainers,
+    isDrmCheck,
     buildTable,
     urlFor,
     candidatesFor,
