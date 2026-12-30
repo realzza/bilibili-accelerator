@@ -234,7 +234,7 @@ The first step removes the stalls. On videos this heavy, splitting then takes ab
 - Any other network or region.
 - BTR as installed, with its own player or its compatibility mode. Only its download core ran, on the stand-in.
 - The better race itself on the real player (only the host it picked), and anything in Safari. WebKit here is Playwright's build.
-- Fragments the player downloads with `fetch` ([PR 58](https://github.com/realzza/bilibili-accelerator/pull/58)). The stand-in and the real page loads used here all went by XHR.
+- Fragments the player downloads with `fetch`. Bilibili assigns visitors to groups in an experiment, `window.webAbTest.cdn_fetch`; in groups 2 and 3 the player uses `fetch`, and the build measured here doesn't switch hosts for them ([PR 58](https://github.com/realzza/bilibili-accelerator/pull/58) adds that). Every number here is for XHR: the stand-in only uses XHR, and on the real page `webAbTest` had no `cdn_fetch` entry and the 4K fragments were logged going out by XHR.
 - Audio, HDR and 8K. The stand-in loads video fragments only.
 - With two to five rounds in most cells, a difference under about a third means little.
 
@@ -253,6 +253,6 @@ node summary.mjs player.jsonl                                 # the tables
 node proto/split.check.mjs                                    # offline
 ```
 
-Check the line first (`networkQuality -s`, a ping to the router), and run one bandwidth test at a time. A round of five methods at 20 Mbps moves about 500 MB. BTR's files aren't included: get them from its repository and pass the folder with `--btr`.
+Check the line first (`networkQuality -s`, a ping to the router), and run one bandwidth test at a time. On a real page, write down `window.webAbTest.cdn_fetch` with every run and keep groups 2 and 3 apart from the rest. A round of five methods at 20 Mbps moves about 500 MB. BTR's files aren't included: get them from its repository and pass the folder with `--btr`.
 
 
