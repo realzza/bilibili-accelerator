@@ -492,6 +492,28 @@
   // Bare host[:port] of a URL, for diagnostics that must never carry the query
   // string — segment URLs pack the viewer's mid, buvid, IP-derived oi and signed
   // access tokens there, and the report is meant to be shared. "" on failure.
+  // The speed chart is one line, coloured by server. A run is a stretch of
+  // samples from one server, and this returns the run the next sample belongs
+  // to: `last`, or a new one. `left` marks a run the video moved away from,
+  // which the chart draws in the slow colour. Opening another video starts a
+  // new run too, but says nothing about the server of the last one.
+  function serverRun(last, cid, host) {
+    if (!last) {
+      return { cid: cid, host: host, left: false };
+    }
+    // Samples from before the first request belong to the server it goes to.
+    if (last.cid === null || (last.cid === cid && !last.host)) {
+      last.cid = cid;
+      last.host = host;
+      return last;
+    }
+    if (last.cid === cid && last.host === host) {
+      return last;
+    }
+    last.left = last.cid === cid;
+    return { cid: cid, host: host, left: false };
+  }
+
   function hostOf(value) {
     try {
       return new URL(String(value)).host;
@@ -685,6 +707,7 @@
     isLinkTransfer,
     unionDurationMs,
     aggregateThroughput,
+    serverRun,
     hostOf,
     rankHosts,
     rewriteJsonText,
@@ -1376,7 +1399,7 @@
       mark: [["#0e0e0f", GOLD], [CHAMPAGNE, GOLD]],
       badge: { rim: "#0e0e0f", up: CHAMPAGNE, down: GOLD },
       warn: "#e4502a",
-      darkSurface: { "--ba-surface": "rgba(14,14,15,.975)", "--ba-card": "#151516", "--ba-border": "#2b2922" }
+      darkSurface: { "--ba-surface": "#0e0e0f", "--ba-hair": "#2b2922" }
     }
   });
 
@@ -1537,41 +1560,29 @@
   const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(2.6 1.9) scale(1.5)\">" +
     "<path class=\"ba-rim\" d=\"" + themes.MARK.outline + "\"/>" + MARK_PIECES + "</g></svg>";
 
-  // Header theme-toggle glyphs; swapped by updateAppearanceControls per resolved theme.
-  const SUN_SVG = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-13a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0V5a1 1 0 0 1 1-1Zm0 14a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1ZM4 12a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm14 0a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2h-1a1 1 0 0 1-1-1ZM6.3 6.3a1 1 0 0 1 1.4 0l.7.7a1 1 0 1 1-1.4 1.4l-.7-.7a1 1 0 0 1 0-1.4Zm9.3 9.3a1 1 0 0 1 1.4 0l.7.7a1 1 0 1 1-1.4 1.4l-.7-.7a1 1 0 0 1 0-1.4Zm1.4-9.3a1 1 0 0 1 0 1.4l-.7.7a1 1 0 1 1-1.4-1.4l.7-.7a1 1 0 0 1 1.4 0ZM7.7 15.6a1 1 0 0 1 0 1.4l-.7.7a1 1 0 0 1-1.4-1.4l.7-.7a1 1 0 0 1 1.4 0Z\"/></svg>";
-  const MOON_SVG = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z\"/></svg>";
+  const CHEVRON = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='COLOR' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
 
   // Surface tokens per resolved theme; the colour theme is layered on top.
   // --ba-ink-soft is the lightest grey any text uses: 5.7:1 on the light panel
-  // and 6.2:1 on a dark card.
+  // and 6.8:1 on the dark one.
   const SURFACES = {
     light: {
-      "--ba-surface": "rgba(255,255,255,.97)", "--ba-card": "#ffffff",
-      "--ba-border": "#e5eaf0", "--ba-border-in": "#d5dde5",
-      "--ba-ink": "#17202a", "--ba-ink-strong": "#111827", "--ba-ink-mid": "#46515c",
-      "--ba-ink-soft": "#5c6874",
-      "--ba-dot-bg": "#eef2f6", "--ba-dot": "#9aa6b2", "--ba-badge-off": "#ffffff",
-      "--ba-good-bg": "#e6f8ee", "--ba-good": "#19a974",
-      "--ba-warn-bg": "#fff4e0", "--ba-warn": "#e8910c",
-      "--ba-slider-off": "#c9d3dd", "--ba-panel-shadow": "rgba(21,32,43,.24)",
-      "--ba-chevron": "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236b7785' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
+      "--ba-surface": "#ffffff", "--ba-ink": "#14202b", "--ba-ink-soft": "#5c6874",
+      "--ba-hair": "#e6ebf0", "--ba-ctl": "#d3dbe3", "--ba-off": "#c3ccd5", "--ba-badge-off": "#ffffff",
+      "--ba-shadow": "0 0 0 1px rgba(20,32,43,.07),0 16px 40px rgba(20,32,43,.18)",
+      "--ba-chevron": CHEVRON.replace("COLOR", "%235c6874")
     },
     dark: {
-      "--ba-surface": "rgba(22,26,32,.975)", "--ba-card": "#1c222b",
-      "--ba-border": "#2b323d", "--ba-border-in": "#38414d",
-      "--ba-ink": "#e8edf2", "--ba-ink-strong": "#f4f7fa", "--ba-ink-mid": "#b9c3ce",
-      "--ba-ink-soft": "#97a3af",
-      "--ba-dot-bg": "#262d37", "--ba-dot": "#6f7b87", "--ba-badge-off": "#2a323b",
-      "--ba-good-bg": "rgba(25,169,116,.16)", "--ba-good": "#2ed3a0",
-      "--ba-warn-bg": "rgba(232,145,12,.16)", "--ba-warn": "#f0a838",
-      "--ba-slider-off": "#3a434f", "--ba-panel-shadow": "rgba(0,0,0,.5)",
-      "--ba-chevron": "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2393a0ac' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
+      "--ba-surface": "#171b21", "--ba-ink": "#e8edf2", "--ba-ink-soft": "#97a3af",
+      "--ba-hair": "#282f38", "--ba-ctl": "#38414c", "--ba-off": "#48525e", "--ba-badge-off": "#2a323b",
+      "--ba-shadow": "0 0 0 1px rgba(255,255,255,.08),0 16px 40px rgba(0,0,0,.5)",
+      "--ba-chevron": CHEVRON.replace("COLOR", "%2397a3af")
     }
   };
 
   // The speed canvas can't cheaply read CSS vars per frame, so applyTheme caches
-  // the values it needs: accent for the line/fill, card for the endpoint halo.
-  const speedPaint = { accent: "#0091cc", accentRgb: "0,145,204", card: "#ffffff" };
+  // the colours it needs.
+  const speedPaint = { fast: "#0091cc", slow: "#e8557f", off: "#c3ccd5", soft: "#5c6874", surface: "#ffffff" };
 
   function resolveTheme() {
     if (config.theme === "light" || config.theme === "dark") {
@@ -1583,11 +1594,6 @@
     } catch (_) {
       return "light";
     }
-  }
-
-  function hexToRgb(hex) {
-    const n = parseInt(hex.slice(1), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(",");
   }
 
   // Push the colour theme and the surface onto the shadow host as CSS custom
@@ -1606,9 +1612,11 @@
     // Native parts the panel doesn't draw itself (a scrollbar, a <select>'s
     // open list) follow the panel's theme rather than the page's.
     host.style.setProperty("color-scheme", theme);
-    speedPaint.accent = surface["--ba-fast"];
-    speedPaint.accentRgb = hexToRgb(surface["--ba-fast"]);
-    speedPaint.card = surface["--ba-card"];
+    speedPaint.fast = surface["--ba-fast"];
+    speedPaint.slow = surface["--ba-slow"];
+    speedPaint.off = surface["--ba-off"];
+    speedPaint.soft = surface["--ba-ink-soft"];
+    speedPaint.surface = surface["--ba-surface"];
     drawSpeed();
     updateAppearanceControls();
   }
@@ -1631,28 +1639,21 @@
     }
   }
 
-  // A two-option sliding toggle (the header language + theme pills share it).
-  // Both cells are equal width, so the 50%-wide thumb slides exactly one cell.
-  // Mounts with the active index already set, so it never animates on first
-  // paint — only later taps slide. options: [{ html, value, label }].
+  // One of two values, side by side. options: [{ value, key | text }], where
+  // `key` names a string to translate and `text` is shown as it is.
   function createSegToggle(id, options, activeIndex, onSelect) {
     const seg = document.createElement("div");
     seg.className = "ba-seg";
     seg.id = id;
-    seg.dataset.active = String(activeIndex);
-    const thumb = document.createElement("span");
-    thumb.className = "ba-seg-thumb";
-    seg.appendChild(thumb);
     options.forEach(function (opt, i) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ba-seg-opt";
-      btn.innerHTML = opt.html;
-      btn.setAttribute("aria-pressed", i === activeIndex ? "true" : "false");
-      if (opt.label) {
-        btn.title = opt.label;
-        btn.setAttribute("aria-label", opt.label);
+      if (opt.key) {
+        btn.dataset.i18n = opt.key;
       }
+      btn.textContent = opt.key ? t(opt.key) : opt.text;
+      btn.setAttribute("aria-pressed", i === activeIndex ? "true" : "false");
       btn.addEventListener("click", function () { onSelect(opt.value, i); });
       seg.appendChild(btn);
     });
@@ -1663,7 +1664,6 @@
     if (!seg) {
       return;
     }
-    seg.dataset.active = String(index);
     seg.querySelectorAll(".ba-seg-opt").forEach(function (opt, i) {
       opt.setAttribute("aria-pressed", i === index ? "true" : "false");
     });
@@ -3058,6 +3058,7 @@
     mode: "speed",                // "speed" (Mbps) | "buffer" (seconds ahead)
     mbpsSeries: [],
     bufSeries: [],
+    runs: [],                     // for each sample, the stretch it belongs to; see core.serverRun()
     transfers: [],                // recent { start, end, bytes } media transfers
     currentMbps: 0,               // displayed (eased) rate — mirrors dispMbps
     dispMbps: 0,                  // eased value driving the curve + big readout
@@ -3075,12 +3076,11 @@
   };
   let speedTimer = null;
 
-  // Panel motion. While the panel is open the chart is redrawn every frame so
-  // the curve glides between the one-second samples; `live` adds the chart
-  // effects reserved for smooth playback (glint, endpoint pulse). The status
-  // dot has its own animation per state, see syncMotion().
-  const motion = { raf: 0, live: false };
-  const GLINT_MS = 3200;
+  // Panel motion. While the chart is on screen it is redrawn every frame, so
+  // the curve glides between the one-second samples. `live` adds the ripple at
+  // its end, for smooth playback only; `status` and `testingSince` are what
+  // the chart shows of the engine's state.
+  const motion = { raf: 0, live: false, status: null, testingSince: 0 };
   const PULSE_MS = 2000;
 
   function nowMs() {
@@ -3178,6 +3178,13 @@
       speed.bufSeries.shift();
     }
 
+    const session = engine.current;
+    speed.runs.push(core.serverRun(speed.runs[speed.runs.length - 1],
+      session ? session.cid : null, session ? session.active || session.lastHost : null));
+    if (speed.runs.length > SPEED_SAMPLES + 1) {
+      speed.runs.shift();
+    }
+
     // If playback is clearly advancing but the CDN never exposes byte sizes
     // (opaque cross-origin), fall back to visualizing buffer health instead.
     if (playing) {
@@ -3212,29 +3219,30 @@
     return Math.max(0, Math.min(1, (nowMs() - speed.tickAt) / SPEED_TICK_MS));
   }
 
-  // Start or stop the frame loop and set the status dot's class. Called on
-  // every tick and status render; the loop also ends itself once the panel
-  // closes or the tab is hidden, and the next tick restarts it.
+  // Whether the chart takes up room in the panel: not before the first bytes,
+  // and not while Advanced settings is open.
+  function chartIsShown() {
+    const shadow = getShadow();
+    const live = shadow && shadow.getElementById("ba-speed");
+    return !!live && !live.classList.contains("empty") && !live.classList.contains("fold");
+  }
+
+  // Start or stop the frame loop. Called on every tick and status render; the
+  // loop also ends itself once the panel closes or the tab is hidden, and the
+  // next tick restarts it.
   function syncMotion(info) {
     const shadow = getShadow();
     if (!shadow) {
       return;
     }
     const status = info || computeStatus();
-    const run = panelIsOpen() && !document.hidden &&
+    if (status.key === "testing" && !(motion.status && motion.status.key === "testing")) {
+      motion.testingSince = nowMs();
+    }
+    motion.status = status;
+    const run = panelIsOpen() && chartIsShown() && !document.hidden &&
       typeof root.requestAnimationFrame === "function" && !prefersReducedMotion();
     motion.live = run && speed.playing && status.key === "smooth";
-    // The dot moves only while something is in progress: playback, a race, or
-    // the player waiting for data. Slow, idle and off are standing conditions
-    // and stay still.
-    const animate = motion.live || (run && (status.key === "testing" || status.key === "buffering"));
-    const dot = shadow.getElementById("ba-dot");
-    if (dot) {
-      const name = "ba-dot ba-" + status.key + (animate ? " ba-live" : "");
-      if (dot.className !== name) {
-        dot.className = name;
-      }
-    }
     if (run && !motion.raf) {
       motion.raf = root.requestAnimationFrame(motionFrame);
     } else if (!run && motion.raf) {
@@ -3272,18 +3280,6 @@
 
   function speedSeries() {
     return speed.mode === "buffer" ? speed.bufSeries : speed.mbpsSeries;
-  }
-
-  // Round a value up to a "nice" axis maximum (1/2/5 × 10ⁿ) so the y-scale
-  // lands on tidy numbers instead of arbitrary peaks.
-  function niceCeil(v) {
-    if (!(v > 0)) {
-      return 1;
-    }
-    const pow = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
-    const n = v / pow;
-    const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
-    return step * pow;
   }
 
   // Light 3-point moving average to calm per-second jitter before smoothing.
@@ -3345,6 +3341,24 @@
     }
   }
 
+  // The colour of the server in use. It takes the slow colour once the panel
+  // says the server can't keep up, not whenever one reading is low.
+  function currentColor(status) {
+    const racing = status.session && status.session.racing;
+    if (status.key === "off" || status.key === "livePage") {
+      return speedPaint.off;
+    }
+    if (status.key === "slow" || (status.key === "buffering" && status.short) ||
+        (status.key === "testing" && (status.short || !racing || racing.trigger !== "manual"))) {
+      return speedPaint.slow;
+    }
+    return speedPaint.fast;
+  }
+
+  const CHART_TOP = 14;
+  const CHART_BOTTOM = 22;        // the old server's name goes here
+  const CHART_RIGHT = 46;         // and the lines to the servers being compared here
+
   function drawSpeed() {
     const shadow = getShadow();
     const canvas = shadow && shadow.getElementById("ba-spd-canvas");
@@ -3352,8 +3366,8 @@
       return;
     }
     const dpr = root.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 296;
-    const h = canvas.clientHeight || 46;
+    const w = canvas.clientWidth || 340;
+    const h = canvas.clientHeight || 104;
     // Assigning a canvas size reallocates its buffer, so only do it on change.
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
@@ -3365,10 +3379,10 @@
 
     const raw = speedSeries();
     const series = smoothSeries(raw);
-    if (!series.length) {
+    const n = series.length;
+    if (n < 2) {
       return;
     }
-    const n = series.length;
     const p = tickPhase();
     // A new sample turns the previous endpoint into an interior point, which
     // the moving average would shift at once. Blend that in over the tick so
@@ -3377,48 +3391,47 @@
       series[n - 2] = raw[n - 2] + (series[n - 2] - raw[n - 2]) * p;
     }
 
-    const floor = speed.mode === "buffer" ? 30 : 1;
+    // No axis is drawn, so the line gets the whole height; the floor keeps a
+    // trickle from looking like a fast connection.
+    const floor = speed.mode === "buffer" ? 30 : 4;
     let dataMax = floor;
     for (let i = 0; i < n; i += 1) {
       if (series[i] > dataMax) {
         dataMax = series[i];
       }
     }
-    // Ease the displayed maximum toward a nice ceiling so rescaling glides.
-    // The rate is per second, so it holds whatever the frame rate is.
-    const target = niceCeil(dataMax);
+    // Ease the displayed maximum so rescaling glides. The rate is per second,
+    // so it holds whatever the frame rate is.
+    const target = dataMax * 1.12;
     const now = nowMs();
     const dt = speed.maxAt ? Math.min(1, (now - speed.maxAt) / SPEED_TICK_MS) : 1;
     speed.maxAt = now;
     speed.dispMax = speed.dispMax > 0
       ? speed.dispMax + (target - speed.dispMax) * (1 - Math.pow(0.75, dt))
       : target;
-    const max = Math.max(speed.dispMax, floor);
+    const max = speed.dispMax;
 
-    const padTop = 5;
-    const padBottom = 2;
-    // Room on the right for the endpoint dot and its pulse.
-    const plotW = w - 7;
+    const plotW = w - CHART_RIGHT;
+    const bottom = h - CHART_BOTTOM;
     // The curve ends at a point that travels from the previous sample to the
     // newest one over the tick, so it advances continuously. While the series
     // is still filling, the x-axis is elastic and stretches across the full
     // width; once it holds SPEED_SAMPLES + 1 points the window slides instead.
     const left = n > SPEED_SAMPLES ? p : 0;
-    const right = Math.max(n - 2 + p, 0);
+    const right = n - 2 + p;
     const step = plotW / Math.max(right - left, 0.05);
     const xs = [];
     const ys = [];
     for (let i = 0; i < n; i += 1) {
       xs.push((i - left) * step);
-      ys.push(h - padBottom - (series[i] / max) * (h - padTop - padBottom));
+      ys.push(bottom - (series[i] / max) * (bottom - CHART_TOP));
     }
-    const tan = n >= 2 ? monotoneTangents(xs, ys) : [0];
+    const tan = monotoneTangents(xs, ys);
 
     // Where the curve crosses the right edge of the plot: the last segment
     // evaluated at p (x is linear in the Bézier parameter here).
-    const lx = n >= 2 ? plotW : 0;
     let ly = ys[n - 1];
-    if (n >= 2 && p < 1) {
+    if (p < 1) {
       const dx = step / 3;
       const y0 = ys[n - 2];
       const c0 = y0 + tan[n - 2] * dx;
@@ -3427,106 +3440,128 @@
       ly = q * q * q * y0 + 3 * q * q * p * c0 + 3 * q * p * p * c1 + p * p * p * ys[n - 1];
     }
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, n >= 2 ? plotW : w, h);
-    ctx.clip();
+    const status = motion.status || computeStatus();
+    const color = currentColor(status);
 
-    // Gradient area fill.
-    ctx.beginPath();
-    tracePath(ctx, xs, ys, tan);
-    ctx.lineTo(xs[n - 1], h);
-    ctx.lineTo(xs[0], h);
-    ctx.closePath();
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "rgba(" + speedPaint.accentRgb + ",0.30)");
-    grad.addColorStop(1, "rgba(" + speedPaint.accentRgb + ",0.02)");
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    // Smooth line.
-    ctx.beginPath();
-    tracePath(ctx, xs, ys, tan);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = speedPaint.accent;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.stroke();
-
-    // Smooth playback: a highlight runs along the line toward the endpoint.
-    if (motion.live) {
-      // A wide accent glow under a white core, so it reads on both themes.
-      const band = 46;
-      const gx = -band + ((now % GLINT_MS) / GLINT_MS) * (plotW + band * 2);
-      const glow = ctx.createLinearGradient(gx - band, 0, gx + band, 0);
-      glow.addColorStop(0, "rgba(" + speedPaint.accentRgb + ",0)");
-      glow.addColorStop(0.5, "rgba(" + speedPaint.accentRgb + ",0.38)");
-      glow.addColorStop(1, "rgba(" + speedPaint.accentRgb + ",0)");
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = glow;
-      ctx.stroke();
-      const core = ctx.createLinearGradient(gx - band / 2, 0, gx + band / 2, 0);
-      core.addColorStop(0, "rgba(255,255,255,0)");
-      core.addColorStop(0.5, "rgba(255,255,255,0.6)");
-      core.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = core;
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Smooth playback: the endpoint sends out a fading ring.
-    if (motion.live) {
-      const k = (now % PULSE_MS) / PULSE_MS;
-      const eased = 1 - Math.pow(1 - k, 3);
+    // One stretch of the line and the area under it, in one colour.
+    function stretch(x0, x1, paint) {
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(lx, ly, 3.2 + eased * 3.6, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(" + speedPaint.accentRgb + "," + (0.4 * (1 - eased)).toFixed(3) + ")";
+      ctx.rect(x0, 0, x1 - x0, h);
+      ctx.clip();
+      ctx.beginPath();
+      tracePath(ctx, xs, ys, tan);
+      ctx.lineTo(xs[n - 1], h);
+      ctx.lineTo(xs[0], h);
+      ctx.closePath();
+      const fade = ctx.createLinearGradient(0, CHART_TOP, 0, h);
+      fade.addColorStop(0, paint + "38");
+      fade.addColorStop(1, paint + "00");
+      ctx.fillStyle = fade;
       ctx.fill();
+      ctx.beginPath();
+      tracePath(ctx, xs, ys, tan);
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = paint;
+      ctx.stroke();
+      ctx.restore();
     }
 
-    // Leading-edge dot at the current value.
+    ctx.font = "11px -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif";
+    ctx.textBaseline = "alphabetic";
+    for (let i = 0, from = 0; i < n; i += 1) {
+      const run = speed.runs[i];
+      if (i < n - 1 && speed.runs[i + 1] === run) {
+        continue;
+      }
+      // The colour changes just after the last sample from the old server.
+      const x0 = Math.max(0, from);
+      const x1 = i === n - 1 ? plotW : Math.min(plotW, xs[i] + step * 0.35);
+      from = x1;
+      if (!run || x1 <= x0) {
+        continue;
+      }
+      stretch(x0, x1, i === n - 1 ? color : run.left ? speedPaint.slow : speedPaint.fast);
+      if (run.left && run.host) {
+        const name = hostLabel(run.host);
+        const x = Math.max(16, x0 + 8);
+        if (x + ctx.measureText(name).width + 6 <= x1) {
+          ctx.fillStyle = speedPaint.soft;
+          ctx.fillText(name, x, h - 6);
+        }
+      }
+    }
+
+    // Comparing servers: one dashed line leaves the end of the curve for each
+    // of them.
+    const racing = status.key === "testing" && status.session ? status.session.racing : null;
+    if (racing) {
+      const elapsed = (now - motion.testingSince) / 1000;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = speedPaint.soft;
+      ctx.fillStyle = speedPaint.soft;
+      for (let i = 0; i < racing.compared; i += 1) {
+        const level = racing.compared > 1 ? 0.3 + 0.54 * i / (racing.compared - 1) : 0.57;
+        const y = bottom - level * (bottom - CHART_TOP);
+        const drawn = motion.raf ? Math.min(1, Math.max(0, (elapsed - i * 0.18) / 0.8)) : 1;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(plotW, 0, (w - 10 - plotW) * drawn, h);
+        ctx.clip();
+        ctx.beginPath();
+        ctx.moveTo(plotW, ly);
+        ctx.bezierCurveTo(plotW + 18, ly, plotW + 14, y, w - 10, y);
+        ctx.setLineDash([4, 4]);
+        ctx.lineDashOffset = motion.raf ? -elapsed * 22 : 0;
+        ctx.stroke();
+        ctx.restore();
+        if (drawn === 1) {
+          ctx.beginPath();
+          ctx.arc(w - 10, y, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Smooth playback: the end of the curve sends out a fading ring.
+    if (motion.live) {
+      const eased = 1 - Math.pow(1 - (now % PULSE_MS) / PULSE_MS, 3);
+      ctx.beginPath();
+      ctx.arc(plotW, ly, 4 + eased * 7, 0, Math.PI * 2);
+      ctx.globalAlpha = 0.35 * (1 - eased);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // The current value. Hollow while the player waits for data.
+    const hollow = status.key === "buffering";
     ctx.beginPath();
-    ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = speedPaint.accent;
+    ctx.arc(plotW, ly, 4, 0, Math.PI * 2);
+    ctx.fillStyle = hollow ? speedPaint.surface : color;
     ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = speedPaint.card;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = hollow ? color : speedPaint.surface;
     ctx.stroke();
   }
 
   function updateSpeedReadouts() {
     const shadow = getShadow();
-    if (!shadow) {
+    const live = shadow && shadow.getElementById("ba-speed");
+    if (!live) {
       return;
     }
-    const card = shadow.getElementById("ba-speed");
-    const label = shadow.getElementById("ba-spd-label");
-    const value = shadow.getElementById("ba-spd-now");
-    const unit = shadow.getElementById("ba-spd-unit");
-    const foot = shadow.getElementById("ba-spd-foot");
-    if (!card) {
-      return;
-    }
-    const series = speedSeries();
-    const empty = series.length === 0 || (!speed.sawBytes && speed.mode === "speed");
-    card.className = empty ? "ba-speed empty" : "ba-speed";
-    if (label) {
-      label.textContent = t(speed.mode === "buffer" ? "bufTitle" : "spdTitle");
-    }
-    if (unit) {
-      unit.textContent = speed.mode === "buffer" ? t("bufUnit") : t("spdUnit");
-    }
-    if (value) {
-      value.textContent = speed.mode === "buffer"
-        ? String(Math.round(speed.bufferSec))
-        : shownMbps().toFixed(1);
-    }
-    if (foot) {
-      foot.textContent = speed.mode === "buffer"
-        ? t("spdBuffering")
-        : t("spdPeak") + " " + speed.peakMbps.toFixed(1) + " " + t("spdUnit");
-    }
+    const buffering = speed.mode === "buffer";
+    live.classList.toggle("empty", speedSeries().length === 0 || (!speed.sawBytes && !buffering));
+    shadow.getElementById("ba-spd-canvas").setAttribute("aria-label", t(buffering ? "bufTitle" : "spdTitle"));
+    shadow.getElementById("ba-spd-unit").textContent = t(buffering ? "bufUnit" : "spdUnit");
+    shadow.getElementById("ba-spd-now").textContent = buffering
+      ? String(Math.round(speed.bufferSec))
+      : shownMbps().toFixed(1);
+    shadow.getElementById("ba-spd-foot").textContent = buffering
+      ? t("bufTitle")
+      : t("spdPeak") + " " + speed.peakMbps.toFixed(1);
   }
 
   // ---- immersive badge handling ------------------------------------------
@@ -3545,8 +3580,8 @@
   }
 
   // The video just moved to another server: the mark opens along its wave and
-  // closes again. The panel is usually closed at that moment, so this is the
-  // only sign of it. Skipped where it would not be seen, or is not wanted.
+  // closes again, on the badge and in the panel's header. The panel is usually
+  // closed at that moment, so this is the only sign of it. Skipped where it would not be seen, or is not wanted.
   function zapBadge() {
     const host = document.getElementById(BUTTON_ID);
     const badge = host && host.shadowRoot && host.shadowRoot.querySelector(".ba-toggle");
@@ -3559,10 +3594,12 @@
     if (prefersReducedMotion() || host.classList.contains(IMMERSED_CLASS)) {
       return;
     }
-    // Dropping the class and reading layout restarts a zap still in flight.
-    badge.classList.remove("ba-zap");
-    void badge.offsetWidth;
-    badge.classList.add("ba-zap");
+    [badge, host.shadowRoot.querySelector(".ba-mark")].forEach(function (mark) {
+      // Dropping the class and reading layout restarts a zap still in flight.
+      mark.classList.remove("ba-zap");
+      void mark.getBoundingClientRect();
+      mark.classList.add("ba-zap");
+    });
   }
 
   // The badge keeps out of the way: it shows when a page opens, fades, and
@@ -3607,6 +3644,10 @@
   function markBadge(key) {
     const shadow = getShadow();
     const badge = shadow && shadow.querySelector(".ba-toggle");
+    const panel = shadow && shadow.querySelector(".ba-panel");
+    if (panel) {
+      panel.classList.toggle("ba-off", BADGE_CLASSES[key] === "ba-off");
+    }
     if (badge) {
       ["ba-off", "ba-testing", "ba-warn"].forEach(function (name) {
         badge.classList.toggle(name, name === BADGE_CLASSES[key]);
@@ -3745,17 +3786,14 @@
       spdTitle: "Download speed",
       spdUnit: "Mbps",
       spdPeak: "peak",
-      spdBuffering: "seconds buffered ahead",
       bufTitle: "Buffer ahead",
       bufUnit: "s",
-      spdWaiting: "Waiting for playback…",
       masterTitle: "Acceleration",
-      masterNote: "Speed up slow videos automatically",
       retest: "Test other servers",
-      advShow: "Advanced settings",
-      advHide: "Hide advanced",
-      fAccent: "Colors",
-      themeLight: "Light theme", themeDark: "Dark theme",
+      advanced: "Advanced",
+      groupServers: "Servers", groupCompat: "Compatibility", groupLook: "Appearance",
+      fTheme: "Theme", fAccent: "Colors", fLang: "Language",
+      themeLight: "Light", themeDark: "Dark",
       accents: {
         duo: "Blue and pink", navy: "Navy", vermilion: "Vermilion", forest: "Forest and coral",
         indigo: "Indigo and lavender", wine: "Wine and rose", gold: "Black and gold"
@@ -3765,8 +3803,7 @@
       hostCustom: "Custom…", fCustomHost: "Server address", hostPlaceholder: "Enter a server address",
       modeBad: "P2P/PCDN nodes only", modeForce: "All video requests",
       mcdnAll: "Proxy all MCDN", mcdnV1: "Proxy /v1 only", mcdnReplace: "Replace host",
-      portTitle: "Catch hidden PCDN", portNote: "Treat odd ports as slow (recommended)",
-      stallTitle: "Auto-switch servers", stallNote: "Switch when a server can't keep up",
+      portTitle: "Catch hidden PCDN", stallTitle: "Auto-switch servers",
       akamaiTitle: "Rewrite Akamai", akamaiNote: "Only if Akamai is slow on your network",
       p2pTitle: "Stop bandwidth sharing", p2pNote: "Block Bilibili's P2P upload (reload to apply)",
       diag: "Copy report", diagCopied: "Copied ✓", diagConsole: "See console",
@@ -3802,16 +3839,13 @@
       spdTitle: "下载速度",
       spdUnit: "Mbps",
       spdPeak: "峰值",
-      spdBuffering: "已缓冲秒数",
       bufTitle: "缓冲时长",
       bufUnit: "秒",
-      spdWaiting: "等待播放…",
       masterTitle: "加速",
-      masterNote: "自动为慢视频提速",
       retest: "测试其他线路",
-      advShow: "高级设置",
-      advHide: "收起高级设置",
-      fAccent: "配色",
+      advanced: "高级设置",
+      groupServers: "线路", groupCompat: "兼容", groupLook: "外观",
+      fTheme: "主题", fAccent: "配色", fLang: "语言",
       themeLight: "浅色", themeDark: "深色",
       accents: {
         duo: "蓝粉", navy: "浅蓝藏青", vermilion: "米底朱红", forest: "森绿珊瑚",
@@ -3822,8 +3856,7 @@
       hostCustom: "自定义…", fCustomHost: "服务器地址", hostPlaceholder: "请输入服务器地址",
       modeBad: "仅 P2P/PCDN 节点", modeForce: "所有视频请求",
       mcdnAll: "代理所有 MCDN", mcdnV1: "仅代理 /v1", mcdnReplace: "替换域名",
-      portTitle: "抓取隐藏 PCDN", portNote: "把奇怪端口的服务器当作慢节点（推荐）",
-      stallTitle: "自动切换线路", stallNote: "线路速度不足时，自动切换到更快的线路",
+      portTitle: "抓取隐藏 PCDN", stallTitle: "自动切换线路",
       akamaiTitle: "改写 Akamai", akamaiNote: "仅当 Akamai 在你的网络上很慢时使用",
       p2pTitle: "停止带宽共享", p2pNote: "阻止 B 站的 P2P 上传（刷新后生效）",
       diag: "复制诊断报告", diagCopied: "已复制 ✓", diagConsole: "见控制台",
@@ -3895,9 +3928,9 @@
   }
 
   // The status line says which server is in use and what happened, with no
-  // rates: the speed card below it is the one place that shows one. The
+  // rates: the number below it is the one place that shows one. The
   // engine's own estimate counts video fragments only, per request, and would
-  // never match the card, which averages every media transfer over a few
+  // never match that number, which averages every media transfer over a few
   // seconds. Each note fits one line of the panel in both languages.
   function statusNote(info) {
     const s = STRINGS[lang()];
@@ -3969,8 +4002,9 @@
     shadow.querySelectorAll("[data-i18n-placeholder]").forEach(function (el) {
       el.placeholder = t(el.dataset.i18nPlaceholder);
     });
-    const adv = shadow.querySelector(".ba-adv");
-    setAdvToggleLabel(adv && adv.classList.contains("open"));
+    shadow.querySelectorAll("[data-i18n-label]").forEach(function (el) {
+      el.setAttribute("aria-label", t(el.dataset.i18nLabel));
+    });
     updateLangButtons();
     updateAppearanceControls();
     updateSpeedReadouts();
@@ -3982,7 +4016,7 @@
     if (!shadow) {
       return;
     }
-    setSegActive(shadow.getElementById("ba-lang-seg"), lang() === "zh" ? 1 : 0);
+    setSegActive(shadow.getElementById("ba-lang-seg"), lang() === "zh" ? 0 : 1);
   }
 
   // Reflect the stored colours + theme back onto the picker controls, and keep
@@ -4001,32 +4035,8 @@
         b.setAttribute("aria-label", name);
       }
     });
-    const themeSeg = shadow.getElementById("ba-theme-seg");
-    if (themeSeg) {
-      // Slide the thumb to the resolved theme (also animates when the OS flips).
-      setSegActive(themeSeg, resolveTheme() === "dark" ? 1 : 0);
-      const opts = themeSeg.querySelectorAll(".ba-seg-opt");
-      const labels = [t("themeLight"), t("themeDark")];
-      opts.forEach(function (opt, i) {
-        opt.title = labels[i];
-        opt.setAttribute("aria-label", labels[i]);
-      });
-    }
-  }
-
-  function setAdvToggleLabel(open) {
-    const shadow = getShadow();
-    if (!shadow) {
-      return;
-    }
-    const label = shadow.getElementById("ba-adv-label");
-    const arrow = shadow.getElementById("ba-adv-arrow");
-    if (label) {
-      label.textContent = t(open ? "advHide" : "advShow");
-    }
-    if (arrow) {
-      arrow.textContent = open ? "▴" : "▾";
-    }
+    // Until one is picked, this shows the one the system asks for.
+    setSegActive(shadow.getElementById("ba-theme-seg"), resolveTheme() === "dark" ? 1 : 0);
   }
 
   function makeOption(value, key, selectedValue) {
@@ -4040,7 +4050,6 @@
 
   function createSelect(options, value, onChange) {
     const select = document.createElement("select");
-    select.className = "ba-control";
     select.addEventListener("change", function () { onChange(select.value); });
     options.forEach(function (option) {
       select.appendChild(makeOption(option.value, option.key, value));
@@ -4048,25 +4057,35 @@
     return select;
   }
 
-  function createField(key, control) {
-    const label = document.createElement("label");
-    label.className = "ba-field";
-    const caption = document.createElement("span");
-    caption.dataset.i18n = key;
-    caption.textContent = t(key);
-    label.appendChild(caption);
-    label.appendChild(control);
-    return label;
+  // A heading and its rows.
+  function createGroup(key, rows) {
+    const group = document.createElement("div");
+    group.className = "ba-group";
+    const heading = document.createElement("div");
+    heading.className = "ba-group-title";
+    heading.dataset.i18n = key;
+    heading.textContent = t(key);
+    group.appendChild(heading);
+    rows.forEach(function (row) { group.appendChild(row); });
+    return group;
   }
 
-  // Like createField but a plain <div> instead of <label>, so a row of buttons
-  // (the accent swatches) doesn't forward stray clicks to the first button.
-  function createSwatchField(key, control) {
-    const row = document.createElement("div");
-    row.className = "ba-field";
+  // One setting: its name on the left, its control on the right. A select or a
+  // text field sits in a <label>; a row of buttons can't, or a click on the
+  // name would press the first of them.
+  function createField(key, control, tag, noteKey) {
+    const row = document.createElement(tag || "label");
+    row.className = "ba-row";
     const caption = document.createElement("span");
-    caption.dataset.i18n = key;
-    caption.textContent = t(key);
+    [[key, ""], [noteKey, "ba-switch-note"]].forEach(function (line) {
+      if (line[0]) {
+        const text = document.createElement("span");
+        text.className = line[1];
+        text.dataset.i18n = line[0];
+        text.textContent = t(line[0]);
+        caption.appendChild(text);
+      }
+    });
     row.appendChild(caption);
     row.appendChild(control);
     return row;
@@ -4095,22 +4114,8 @@
     return wrap;
   }
 
-  function createSwitchRow(titleKey, noteKey, checked, onChange) {
-    const row = document.createElement("label");
-    row.className = "ba-switch-row";
-    const copy = document.createElement("span");
-    copy.className = "ba-switch-text";
-    const titleEl = document.createElement("span");
-    titleEl.className = "ba-switch-title";
-    titleEl.dataset.i18n = titleKey;
-    titleEl.textContent = t(titleKey);
-    const noteEl = document.createElement("span");
-    noteEl.className = "ba-switch-note";
-    noteEl.dataset.i18n = noteKey;
-    noteEl.textContent = t(noteKey);
-    copy.appendChild(titleEl);
-    copy.appendChild(noteEl);
-    const sw = document.createElement("span");
+  function createSwitch(checked, onChange, tag) {
+    const sw = document.createElement(tag || "span");
     sw.className = "ba-switch";
     const input = document.createElement("input");
     input.type = "checkbox";
@@ -4120,9 +4125,11 @@
     slider.className = "ba-slider";
     sw.appendChild(input);
     sw.appendChild(slider);
-    row.appendChild(copy);
-    row.appendChild(sw);
-    return row;
+    return sw;
+  }
+
+  function createSwitchRow(titleKey, noteKey, checked, onChange) {
+    return createField(titleKey, createSwitch(checked, onChange), "label", noteKey);
   }
 
   function renderStatus() {
@@ -4162,7 +4169,11 @@
       const session = info.session;
       const relevant = !info.legacy && !!session && !session.racing && autoRouting() && isPlayerPage() &&
         (session.stalls > 0 || info.key === "buffering" || info.short);
-      retestButton.style.display = relevant ? "block" : "none";
+      retestButton.hidden = !relevant;
+      // The footer has room for one of the two.
+      if (count) {
+        count.hidden = relevant;
+      }
     }
   }
 
@@ -4207,105 +4218,72 @@
       "@keyframes ba-part-rim{38%{transform:scale(1.183)}}",
       // Hidden by visibility, so it can fade and still can't be reached by the
       // pointer or by Tab while it is closed.
-      ".ba-panel{display:flex;visibility:hidden;opacity:0;transform:translateY(8px) scale(.94);transform-origin:calc(100% - 20px) calc(100% + 28px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s .12s;flex-direction:column;position:absolute;right:0;bottom:48px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);padding:16px;border:1px solid var(--ba-border);border-radius:14px;background:var(--ba-surface);box-shadow:0 18px 46px var(--ba-panel-shadow);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px)}",
+      ".ba-panel{display:flex;visibility:hidden;opacity:0;transform:translateY(8px) scale(.94);transform-origin:calc(100% - 20px) calc(100% + 28px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s .12s;flex-direction:column;position:absolute;right:0;bottom:50px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);border-radius:16px;background:var(--ba-surface);box-shadow:var(--ba-shadow);overflow:hidden;line-height:1.4}",
+      ":host(.ba-lifted) .ba-panel{max-height:calc(100vh - 162px)}",
       ".ba-panel.open{visibility:visible;opacity:1;transform:none;transition:opacity .18s ease-out,transform .18s cubic-bezier(.2,.8,.3,1),visibility 0s}",
-      // A thin scrollbar in the panel's own colours. The body reaches 12px into
-      // the panel's right padding and pads it back, so the scrollbar (Advanced
-      // open) sits near the panel's edge instead of against the cards.
-      ".ba-body{overflow-y:auto;min-height:0;margin-right:-12px;padding-right:12px;scrollbar-width:thin;scrollbar-color:var(--ba-border-in) transparent}",
-      ".ba-body::-webkit-scrollbar{width:8px}",
-      ".ba-body::-webkit-scrollbar-track{background:transparent}",
-      ".ba-body::-webkit-scrollbar-thumb{background:var(--ba-border-in);border-radius:4px}",
-      ".ba-head{display:flex;align-items:center;gap:8px;margin-bottom:14px}",
+      // The mark, the status and the switch stay put; the chart and the
+      // settings scroll under them in a window too short for the panel.
+      ".ba-head{display:flex;align-items:center;gap:9px;flex:0 0 auto;padding:15px 16px 0}",
       ".ba-mark{display:block;width:22px;height:22px;flex:0 0 auto;overflow:visible}",
-      ".ba-seg{position:relative;display:inline-grid;grid-template-columns:32px 32px;height:24px;border:1px solid var(--ba-border-in);border-radius:8px;background:var(--ba-dot-bg);overflow:hidden;flex:0 0 auto}",
-      ".ba-seg-end{margin-left:auto}",
-      ".ba-seg-thumb{position:absolute;z-index:0;top:0;bottom:0;left:0;width:50%;background:var(--ba-act);border-radius:7px;transition:transform .2s cubic-bezier(.4,0,.2,1)}",
-      ".ba-seg[data-active=\"1\"] .ba-seg-thumb{transform:translateX(100%)}",
-      ".ba-seg-opt{position:relative;z-index:1;display:grid;place-items:center;border:none;background:none;padding:0;cursor:pointer;color:var(--ba-ink-soft);font-size:11px;font-weight:700;line-height:1;transition:color .18s ease}",
-      ".ba-seg-opt svg{width:15px;height:15px;display:block}",
-      // The pill clips its overflow, so its ring goes inside.
-      ".ba-seg-opt:focus-visible{outline-offset:-3px;border-radius:7px}",
-      ".ba-seg-opt[aria-pressed=\"true\"]:focus-visible{outline-color:var(--ba-on)}",
-      ".ba-seg-opt[aria-pressed=\"true\"]{color:var(--ba-on)}",
-      "@media (prefers-reduced-motion:reduce){.ba-seg-thumb,.ba-panel,.ba-panel.open,.ba-adv,.ba-adv-body{transition:none!important}.ba-toggle,.ba-toggle:before{transition:none;animation:none!important}}",
-      ".ba-hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:4px 0 14px}",
-      ".ba-dot{position:relative;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;margin-bottom:8px;background:var(--ba-dot-bg);transition:background-color .3s ease}",
-      ".ba-dot:after{content:'';position:relative;width:14px;height:14px;border-radius:50%;background:var(--ba-dot);transition:background-color .3s ease}",
-      // syncMotion() sets ba-live while the state is in progress, and never
-      // under prefers-reduced-motion. Smooth: two rings leave the dot half a
-      // cycle apart while the dot breathes.
-      ".ba-ring{position:absolute;inset:0;border-radius:50%;background:var(--ba-good);opacity:0;pointer-events:none}",
-      ".ba-smooth.ba-live .ba-ring{animation:ba-ripple 2.8s cubic-bezier(.2,.6,.35,1) infinite}",
-      ".ba-smooth.ba-live .ba-ring+.ba-ring{animation-delay:1.4s}",
-      ".ba-smooth.ba-live:after{animation:ba-breathe 2.8s ease-in-out infinite}",
-      "@keyframes ba-ripple{0%{opacity:.42;transform:scale(.3)}75%,100%{opacity:0;transform:scale(1.3)}}",
-      "@keyframes ba-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}",
-      // Testing: an arc circles the dot, as a spinner would.
-      ".ba-testing.ba-live .ba-ring:first-child{inset:-4px;opacity:1;background:conic-gradient(transparent 25%,var(--ba-warn));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:ba-spin 1s linear infinite}",
-      "@keyframes ba-spin{to{transform:rotate(360deg)}}",
-      // Buffering: a ring closes in on the dot, the smooth ripple in reverse,
-      // and the dot dims until it arrives.
-      ".ba-buffering.ba-live .ba-ring:first-child{background:var(--ba-warn);animation:ba-gather 1.5s cubic-bezier(.45,0,.85,.6) infinite}",
-      ".ba-buffering.ba-live:after{animation:ba-dim 1.5s ease-in-out infinite}",
-      "@keyframes ba-gather{0%{opacity:0;transform:scale(1.2)}25%{opacity:.34}100%{opacity:.12;transform:scale(.3)}}",
-      "@keyframes ba-dim{0%,100%{opacity:1}55%{opacity:.5}}",
-      ".ba-dot.ba-smooth{background:var(--ba-good-bg)}.ba-dot.ba-smooth:after{background:var(--ba-good)}",
-      ".ba-dot.ba-testing,.ba-dot.ba-buffering,.ba-dot.ba-slow{background:var(--ba-warn-bg)}.ba-dot.ba-testing:after,.ba-dot.ba-buffering:after,.ba-dot.ba-slow:after{background:var(--ba-warn)}",
-      ".ba-dot.ba-off:after{background:var(--ba-dot)}",
-      ".ba-word{font-size:15px;font-weight:800;color:var(--ba-ink)}",
+      ".ba-panel.ba-off .ba-mark path{fill:var(--ba-off)}",
+      ".ba-word{font-size:16px;font-weight:700;margin-right:auto}",
       // Notes are written to fit one line. When one can't (a custom host name,
       // a narrow window), balance the two lines rather than leave a stub.
-      ".ba-subnote{font-size:11px;color:var(--ba-ink-soft);margin-top:2px;line-height:1.4;text-wrap:balance}",
-      ".ba-count{font-size:11px;color:var(--ba-ink-soft);margin-top:6px;text-wrap:balance}",
-      ".ba-speed{margin:0 0 10px;padding:10px 12px;border:1px solid var(--ba-border);border-radius:10px;background:var(--ba-card)}",
-      ".ba-speed-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}",
-      ".ba-speed-label{font-size:12px;font-weight:700;color:var(--ba-ink-mid)}",
-      ".ba-speed-val{font-size:11px;color:var(--ba-ink-soft);white-space:nowrap}",
-      ".ba-speed-val b{font-size:17px;color:var(--ba-ink);font-weight:800;margin-right:3px;font-variant-numeric:tabular-nums}",
-      ".ba-spd-canvas{display:block;width:100%;height:46px;margin-top:6px}",
-      ".ba-spd-foot{font-size:11px;font-variant-numeric:tabular-nums;color:var(--ba-ink-soft);margin-top:4px}",
-      ".ba-spd-empty{display:none;font-size:11px;color:var(--ba-ink-soft);padding:8px 0 4px;text-align:center}",
-      ".ba-speed.empty .ba-spd-canvas,.ba-speed.empty .ba-spd-foot,.ba-speed.empty .ba-speed-val{display:none}",
-      ".ba-speed.empty .ba-spd-empty{display:block}",
-      ".ba-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;padding:10px 12px;border:1px solid var(--ba-border);border-radius:10px;background:var(--ba-card)}",
-      ".ba-switch-row[hidden]{display:none}",
-      ".ba-switch-text{display:grid;gap:2px}",
-      ".ba-switch-title{font-size:13px;font-weight:750;color:var(--ba-ink)}",
-      ".ba-switch-note{font-size:11px;color:var(--ba-ink-soft);line-height:1.3;text-wrap:balance}",
+      ".ba-subnote{flex:0 0 auto;min-height:19px;padding:3px 16px 0;font-size:11px;color:var(--ba-ink-soft);text-wrap:balance}",
+      ".ba-body{overflow-y:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--ba-ctl) transparent}",
+      ".ba-body::-webkit-scrollbar{width:8px}",
+      ".ba-body::-webkit-scrollbar-track{background:transparent}",
+      ".ba-body::-webkit-scrollbar-thumb{background:var(--ba-ctl);border-radius:4px}",
+      // The chart and the settings slide between nothing and their own height.
+      // The chart makes way for the settings, and is not there before the
+      // first bytes arrive.
+      ".ba-speed,.ba-adv{display:grid;transition:grid-template-rows .22s cubic-bezier(.3,.8,.3,1),margin-top .22s cubic-bezier(.3,.8,.3,1)}",
+      ".ba-speed{grid-template-rows:1fr}.ba-speed.empty,.ba-speed.fold,.ba-adv{grid-template-rows:0fr}.ba-adv.open{grid-template-rows:1fr}",
+      ".ba-speed.empty+.ba-adv,.ba-speed.fold+.ba-adv{margin-top:12px}",
+      ".ba-speed-body,.ba-adv-body{min-height:0;overflow:hidden;visibility:visible;transition:visibility 0s}",
+      ".ba-speed.empty>.ba-speed-body,.ba-speed.fold>.ba-speed-body,.ba-adv:not(.open)>.ba-adv-body{visibility:hidden;transition-delay:.22s}",
+      ".ba-speed-val{display:flex;align-items:baseline;gap:5px;padding:14px 16px 0;font-size:12px;color:var(--ba-ink-soft);font-variant-numeric:tabular-nums}",
+      ".ba-speed-val b{font-size:30px;line-height:1;font-weight:700;letter-spacing:-.02em;color:var(--ba-ink)}",
+      ".ba-panel.ba-off .ba-speed-val b{color:var(--ba-ink-soft)}",
+      ".ba-spd-foot{margin-left:auto;font-size:11px}",
+      ".ba-spd-canvas{display:block;width:100%;height:104px}",
       ".ba-switch{position:relative;display:inline-flex;width:42px;height:24px;flex:0 0 auto}",
-      ".ba-switch input{position:absolute;opacity:0;width:1px;height:1px}",
-      ".ba-slider{position:absolute;inset:0;border-radius:999px;background:var(--ba-slider-off);cursor:pointer;transition:background .16s ease}",
-      ".ba-slider:before{content:'';position:absolute;width:20px;height:20px;left:2px;top:2px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.22);transition:transform .16s ease}",
+      ".ba-switch input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}",
+      ".ba-slider{position:absolute;inset:0;border-radius:12px;background:var(--ba-off);pointer-events:none;transition:background .2s}",
+      ".ba-slider:before{content:'';position:absolute;width:20px;height:20px;left:2px;top:2px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.28);transition:transform .2s cubic-bezier(.3,1.2,.5,1)}",
       ".ba-switch input:checked+.ba-slider{background:var(--ba-fast)}",
       ".ba-switch input:checked+.ba-slider:before{transform:translateX(18px);background:var(--ba-on)}",
-      ".ba-retest{display:none;width:100%;height:38px;margin-top:4px;border:none;border-radius:10px;background:var(--ba-act);color:var(--ba-on);font-size:13px;font-weight:700;cursor:pointer}",
-      ".ba-adv-toggle{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;flex:0 0 auto;margin-top:10px;padding-top:11px;border:none;border-top:1px solid var(--ba-border);background:none;color:var(--ba-ink-soft);font-size:11px;font-weight:650;cursor:pointer}",
-      ".ba-adv-toggle:hover{color:var(--ba-ink)}",
-      ".ba-adv{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s cubic-bezier(.3,.8,.3,1)}",
-      ".ba-adv.open{grid-template-rows:1fr}",
-      ".ba-adv-body{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .22s}",
-      ".ba-adv.open>.ba-adv-body{visibility:visible;transition:visibility 0s}",
-      // Room for focus rings and the picked swatch's ring inside the clip.
-      ".ba-adv-body{margin:0 -4px;padding:0 4px}.ba-adv-body>:first-child{margin-top:17px}.ba-adv-body>:last-child{margin-bottom:4px}",
-      ".ba-field{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:9px;margin:9px 0;font-size:12px}",
-      ".ba-field[hidden]{display:none}",
-      ".ba-field span{color:var(--ba-ink-mid);font-weight:650}",
-      ".ba-control,.ba-field input[type=text],.ba-field select{width:100%;min-width:0;height:32px;border:1px solid var(--ba-border-in);border-radius:8px;padding:0 9px;background:var(--ba-card);color:var(--ba-ink);font-size:11px}",
-      // Native <select> adds its own start inset on top of our padding (4px in
-      // Chromium, 8px in WebKit), so its text never lined up with a text input.
-      // Dropping the native appearance removes the inset; the chevron is ours.
-      ".ba-field select{-webkit-appearance:none;appearance:none;padding-right:26px;background-image:var(--ba-chevron);background-repeat:no-repeat;background-position:right 8px center;background-size:8px 5px}",
-      // Seven swatches take 184px, which fits beside the 96px caption even
-      // when a classic 17px scrollbar narrows the panel.
-      ".ba-swatches{display:flex;align-items:center;gap:5px;min-height:32px;flex-wrap:wrap}",
-      ".ba-sw{width:22px;height:22px;border-radius:50%;padding:0;border:none;background:none;cursor:pointer}",
+      ".ba-group{border-top:1px solid var(--ba-hair);padding:9px 16px 7px}",
+      ".ba-group-title{margin-bottom:2px;font-size:11px;font-weight:600;color:var(--ba-ink-soft)}",
+      ".ba-row{display:flex;align-items:center;gap:12px;min-height:40px;font-size:13px;font-weight:550}",
+      ".ba-row[hidden]{display:none}",
+      ".ba-row>span:first-child{margin-right:auto;flex:0 0 auto}",
+      ".ba-switch-note{display:block;font-size:11px;font-weight:400;color:var(--ba-ink-soft)}",
+      // Native <select> adds its own start inset, 4px in Chromium and 8px in
+      // WebKit. Dropping the native appearance removes it; the chevron is ours.
+      ".ba-row select{-webkit-appearance:none;appearance:none;flex:0 1 auto;min-width:0;max-width:215px;height:32px;border:none;border-radius:6px;padding:0 14px 0 4px;background:var(--ba-chevron) no-repeat right center/8px 5px;color:var(--ba-ink-soft);font-size:12px;font-weight:400;text-align:right;text-align-last:right;text-overflow:ellipsis;cursor:pointer}",
+      ".ba-row select:hover{color:var(--ba-ink)}",
+      ".ba-row input[type=text]{flex:0 1 200px;min-width:0;height:30px;border:1px solid var(--ba-ctl);border-radius:8px;padding:0 9px;background:none;color:var(--ba-ink);font-size:12px;font-weight:400}",
+      ".ba-seg{display:flex;border-radius:8px;background:var(--ba-hair);padding:2px}",
+      ".ba-seg-opt{height:26px;padding:0 10px;border:none;border-radius:6px;background:none;color:var(--ba-ink-soft);font-size:12px;cursor:pointer}",
+      ".ba-seg-opt[aria-pressed=\"true\"]{background:var(--ba-surface);color:var(--ba-ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.18)}",
+      ".ba-swatches{display:flex;gap:9px}",
+      ".ba-sw{width:24px;height:24px;border-radius:50%;padding:0;border:none;background:none;cursor:pointer}",
       ".ba-sw svg{display:block;width:100%;height:100%}",
-      ".ba-sw[aria-pressed=\"true\"]{box-shadow:0 0 0 1.5px var(--ba-surface),0 0 0 3px var(--ba-ink)}",
-      ".ba-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}",
-      ".ba-actions button{height:32px;border:1px solid var(--ba-border-in);border-radius:8px;background:var(--ba-card);color:var(--ba-ink);padding:0 11px;cursor:pointer;font-size:12px;font-weight:700}",
-      ".ba-actions button.primary{border-color:transparent;background:var(--ba-act);color:var(--ba-on)}",
-      ".ba-mini{font-size:11px;color:var(--ba-ink-soft);margin:8px 0 0;line-height:1.4}"
+      ".ba-sw[aria-pressed=\"true\"]{box-shadow:0 0 0 2px var(--ba-surface),0 0 0 4px var(--ba-ink)}",
+      // The picked swatch wears its own ring, so the focus ring goes around it.
+      ".ba-sw[aria-pressed=\"true\"]:focus-visible{outline-offset:5px}",
+      ".ba-actions{display:flex;gap:8px;padding:6px 16px 14px}",
+      ".ba-actions button{flex:1;height:34px;border:1px solid var(--ba-ctl);border-radius:9px;background:none;color:var(--ba-ink);font-size:12px;font-weight:600;cursor:pointer}",
+      ".ba-foot{display:flex;align-items:center;gap:10px;flex:0 0 auto;height:44px;padding:0 16px;border-top:1px solid var(--ba-hair);font-size:11px;color:var(--ba-ink-soft)}",
+      ".ba-retest{height:28px;border:none;border-radius:8px;padding:0 11px;background:var(--ba-act);color:var(--ba-on);font-size:12px;font-weight:600;cursor:pointer}",
+      ".ba-retest[hidden],.ba-count[hidden]{display:none}",
+      ".ba-adv-toggle{display:flex;align-items:center;gap:5px;flex:0 0 auto;height:32px;margin:0 -6px 0 auto;border:none;border-radius:8px;padding:0 6px;background:none;color:var(--ba-ink);font-size:12px;font-weight:600;cursor:pointer}",
+      ".ba-adv-toggle:focus-visible{outline-offset:0}",
+      ".ba-adv-toggle svg{display:block;width:10px;height:6px;transition:transform .22s}",
+      ".ba-adv-toggle[aria-expanded=\"true\"] svg{transform:rotate(180deg)}",
+      "@keyframes ba-spin{to{transform:rotate(360deg)}}",
+      "@media (prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}"
     ].join("");
 
     const toggle = document.createElement("button");
@@ -4332,121 +4310,43 @@
       badgeFocused = false;
       revealBadge();
     });
-    toggle.addEventListener("animationend", function (event) {
-      if (event.animationName === "ba-part-rim") {
-        toggle.classList.remove("ba-zap");
-      }
-    });
 
     const panel = document.createElement("section");
     panel.className = "ba-panel";
     panel.id = PANEL_ID;
 
-    // Header: the mark + theme toggle (left), language toggle (right). The product
-    // name is dropped — the mark carries identity and frees room for the toggle.
+    // What is going on, in words, beside the one switch most people need.
     const head = document.createElement("div");
     head.className = "ba-head";
     head.innerHTML = "<svg class=\"ba-mark\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">" + MARK_PIECES + "</svg>";
-
-    // Theme toggle (sun | moon). Tapping a side picks it explicitly; the thumb
-    // sits on the resolved side until then. Default stays "system".
-    const themeSeg = createSegToggle("ba-theme-seg", [
-      { html: SUN_SVG, value: "light", label: t("themeLight") },
-      { html: MOON_SVG, value: "dark", label: t("themeDark") }
-    ], resolveTheme() === "dark" ? 1 : 0, function (value) {
-      saveConfig(Object.assign({}, config, { theme: value }));
-      applyTheme();
-    });
-    head.appendChild(themeSeg);
-
-    // Language toggle (EN | 中), pushed to the right edge of the header.
-    const langSeg = createSegToggle("ba-lang-seg", [
-      { html: "EN", value: "en" },
-      { html: "中", value: "zh" }
-    ], lang() === "zh" ? 1 : 0, function (value) {
-      if (config.lang === value) {
-        return;
-      }
-      saveConfig(Object.assign({}, config, { lang: value }));
-      applyLang();
-    });
-    langSeg.classList.add("ba-seg-end");
-    head.appendChild(langSeg);
-
-    // Hero status
-    const hero = document.createElement("div");
-    hero.className = "ba-hero";
-    const dot = document.createElement("div");
-    dot.id = "ba-dot";
-    dot.className = "ba-dot";
-    for (let i = 0; i < 2; i += 1) {
-      const ring = document.createElement("span");
-      ring.className = "ba-ring";
-      dot.appendChild(ring);
-    }
-    const word = document.createElement("div");
+    const word = document.createElement("span");
     word.id = "ba-word";
     word.className = "ba-word";
+    const master = createSwitch(config.enabled, function (checked) {
+      saveConfig(Object.assign({}, config, { enabled: checked }));
+      if (!checked) {
+        state.status = "off";
+      } else if (state.status === "off") {
+        state.status = "idle";
+      }
+      renderStatus();
+    }, "label");
+    const masterInput = master.querySelector("input");
+    masterInput.id = "ba-master";
+    masterInput.dataset.i18nLabel = "masterTitle";
+    head.appendChild(word);
+    head.appendChild(master);
     const subnote = document.createElement("div");
     subnote.id = "ba-note";
     subnote.className = "ba-subnote";
-    const count = document.createElement("div");
-    count.id = "ba-count";
-    count.className = "ba-count";
-    hero.appendChild(dot);
-    hero.appendChild(word);
-    hero.appendChild(subnote);
-    hero.appendChild(count);
 
-    // Live speed card
-    const speedCard = document.createElement("div");
-    speedCard.id = "ba-speed";
-    speedCard.className = "ba-speed empty";
-    const speedTop = document.createElement("div");
-    speedTop.className = "ba-speed-top";
-    const speedLabel = document.createElement("span");
-    speedLabel.className = "ba-speed-label";
-    speedLabel.id = "ba-spd-label";
-    speedLabel.textContent = t("spdTitle");
-    const speedVal = document.createElement("span");
-    speedVal.className = "ba-speed-val";
-    const speedNow = document.createElement("b");
-    speedNow.id = "ba-spd-now";
-    speedNow.textContent = "0.0";
-    const speedUnit = document.createElement("span");
-    speedUnit.id = "ba-spd-unit";
-    speedUnit.textContent = t("spdUnit");
-    speedVal.appendChild(speedNow);
-    speedVal.appendChild(speedUnit);
-    speedTop.appendChild(speedLabel);
-    speedTop.appendChild(speedVal);
-    const speedCanvas = document.createElement("canvas");
-    speedCanvas.id = "ba-spd-canvas";
-    speedCanvas.className = "ba-spd-canvas";
-    const speedFoot = document.createElement("div");
-    speedFoot.className = "ba-spd-foot";
-    speedFoot.id = "ba-spd-foot";
-    const speedEmpty = document.createElement("div");
-    speedEmpty.className = "ba-spd-empty";
-    speedEmpty.dataset.i18n = "spdWaiting";
-    speedEmpty.textContent = t("spdWaiting");
-    speedCard.appendChild(speedTop);
-    speedCard.appendChild(speedCanvas);
-    speedCard.appendChild(speedFoot);
-    speedCard.appendChild(speedEmpty);
-
-    // Master switch
-    const master = createSwitchRow("masterTitle", "masterNote",
-      config.enabled, function (checked) {
-        saveConfig(Object.assign({}, config, { enabled: checked }));
-        if (!checked) {
-          state.status = "off";
-        } else if (state.status === "off") {
-          state.status = "idle";
-        }
-        renderStatus();
-      });
-    master.querySelector("input").id = "ba-master";
+    // The speed now, and over the last minute.
+    const speedBox = document.createElement("div");
+    speedBox.id = "ba-speed";
+    speedBox.className = "ba-speed empty";
+    speedBox.innerHTML = "<div class=\"ba-speed-body\"><div class=\"ba-speed-val\"><b id=\"ba-spd-now\">0.0</b>" +
+      "<span id=\"ba-spd-unit\"></span><span id=\"ba-spd-foot\" class=\"ba-spd-foot\"></span></div>" +
+      "<canvas id=\"ba-spd-canvas\" class=\"ba-spd-canvas\" role=\"img\"></canvas></div>";
 
     // Contextual action: one race now, for the fragment the player is on. It
     // follows the same rule as an automatic race and never saves anything.
@@ -4454,13 +4354,13 @@
     retestButton.id = "ba-retest";
     retestButton.className = "ba-retest";
     retestButton.type = "button";
+    retestButton.hidden = true;
     retestButton.dataset.i18n = "retest";
     retestButton.textContent = t("retest");
     retestButton.addEventListener("click", function () { retest(); });
 
-    // Advanced toggle (pinned at panel bottom) + section. Keeping the toggle as
-    // the bottom-most element means expanding grows the panel upward while the
-    // toggle stays under the cursor — click to expand, click again to collapse.
+    // Settings. Their button sits in the footer, so opening them grows the
+    // panel upward while the button stays under the cursor.
     const adv = document.createElement("div");
     adv.className = "ba-adv";
     const advToggle = document.createElement("button");
@@ -4468,11 +4368,13 @@
     advToggle.id = "ba-adv-toggle";
     advToggle.type = "button";
     advToggle.setAttribute("aria-expanded", "false");
-    advToggle.innerHTML = "<span id=\"ba-adv-label\"></span><span id=\"ba-adv-arrow\">▾</span>";
+    advToggle.innerHTML = "<span data-i18n=\"advanced\"></span><svg viewBox=\"0 0 10 6\" aria-hidden=\"true\"><path d=\"M1 1l4 4 4-4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
     advToggle.addEventListener("click", function () {
       const open = adv.classList.toggle("open");
+      speedBox.classList.toggle("fold", open);
       advToggle.setAttribute("aria-expanded", open ? "true" : "false");
-      setAdvToggleLabel(open);
+      drawSpeed();
+      syncMotion();
     });
 
     const selection = createSelect([
@@ -4503,13 +4405,11 @@
     const hostInput = document.createElement("input");
     hostInput.type = "text";
     hostInput.id = "ba-custom-host";
-    hostInput.className = "ba-control";
     hostInput.dataset.i18nPlaceholder = "hostPlaceholder";
     hostInput.placeholder = t("hostPlaceholder");
     const customHostField = createField("fCustomHost", hostInput);
     const hostSelect = document.createElement("select");
     hostSelect.id = "ba-fixed-host";
-    hostSelect.className = "ba-control";
     core.CANDIDATE_POOL.forEach(function (h) {
       const option = document.createElement("option");
       option.value = h;
@@ -4561,12 +4461,12 @@
       saveConfig(Object.assign({}, config, { mcdnStrategy: value }));
     });
 
-    const portRow = createSwitchRow("portTitle", "portNote",
+    const portRow = createSwitchRow("portTitle", null,
       config.portHeuristic, function (checked) {
         saveConfig(Object.assign({}, config, { portHeuristic: checked }));
       });
 
-    const stallRow = createSwitchRow("stallTitle", "stallNote",
+    const stallRow = createSwitchRow("stallTitle", null,
       config.stallRecovery, function (checked) {
         saveConfig(Object.assign({}, config, { stallRecovery: checked }));
       });
@@ -4606,7 +4506,6 @@
 
     const reload = document.createElement("button");
     reload.type = "button";
-    reload.className = "primary";
     reload.dataset.i18n = "reload";
     reload.textContent = t("reload");
     reload.addEventListener("click", function () { root.location.reload(); });
@@ -4616,34 +4515,55 @@
     actions.appendChild(diag);
     actions.appendChild(reload);
 
+    // The theme and the language in use, whether picked or taken from the system
+    // and the browser.
+    const themeSeg = createSegToggle("ba-theme-seg", [
+      { value: "light", key: "themeLight" },
+      { value: "dark", key: "themeDark" }
+    ], resolveTheme() === "dark" ? 1 : 0, function (value) {
+      saveConfig(Object.assign({}, config, { theme: value }));
+      applyTheme();
+    });
+    const langSeg = createSegToggle("ba-lang-seg", [
+      { value: "zh", text: "中文" },
+      { value: "en", text: "EN" }
+    ], lang() === "zh" ? 0 : 1, function (value) {
+      saveConfig(Object.assign({}, config, { lang: value }));
+      applyLang();
+    });
+
     const advBody = document.createElement("div");
     advBody.className = "ba-adv-body";
-    advBody.appendChild(createSwatchField("fAccent", createAccentPicker()));
-    advBody.appendChild(createField("fServer", selection));
-    advBody.appendChild(fixedHostField);
-    advBody.appendChild(customHostField);
-    advBody.appendChild(modeField);
-    advBody.appendChild(createField("fMcdn", mcdn));
-    advBody.appendChild(portRow);
-    advBody.appendChild(stallRow);
-    advBody.appendChild(akamaiRow);
-    advBody.appendChild(p2pRow);
+    advBody.appendChild(createGroup("groupServers", [
+      createField("fServer", selection), fixedHostField, customHostField, modeField, akamaiRow, stallRow
+    ]));
+    advBody.appendChild(createGroup("groupCompat", [createField("fMcdn", mcdn), portRow, p2pRow]));
+    advBody.appendChild(createGroup("groupLook", [
+      createField("fTheme", themeSeg, "div"),
+      createField("fAccent", createAccentPicker(), "div"),
+      createField("fLang", langSeg, "div")
+    ]));
     advBody.appendChild(actions);
     adv.appendChild(advBody);
 
-    // Scrollable body holds everything; the advanced toggle is pinned below it
-    // as a footer so it never moves when the section expands.
     const body = document.createElement("div");
     body.className = "ba-body";
-    body.appendChild(head);
-    body.appendChild(hero);
-    body.appendChild(speedCard);
-    body.appendChild(master);
-    body.appendChild(retestButton);
+    body.appendChild(speedBox);
     body.appendChild(adv);
 
+    const foot = document.createElement("div");
+    foot.className = "ba-foot";
+    const count = document.createElement("span");
+    count.id = "ba-count";
+    count.className = "ba-count";
+    foot.appendChild(count);
+    foot.appendChild(retestButton);
+    foot.appendChild(advToggle);
+
+    panel.appendChild(head);
+    panel.appendChild(subnote);
     panel.appendChild(body);
-    panel.appendChild(advToggle);
+    panel.appendChild(foot);
 
     function closePanel() {
       if (!panel.classList.contains("open")) {
@@ -4656,10 +4576,10 @@
 
     toggle.addEventListener("click", function () {
       toggle.setAttribute("aria-expanded", panel.classList.toggle("open") ? "true" : "false");
-      renderStatus();
       if (panel.classList.contains("open")) {
-        drawSpeed();
         updateSpeedReadouts();
+        renderStatus();
+        drawSpeed();
       }
       revealBadge();
     });
@@ -4678,6 +4598,13 @@
     const gradients = document.createElement("div");
     gradients.innerHTML = themes.GRADIENTS;
 
+    [panel, toggle].forEach(function (part) {
+      part.addEventListener("animationend", function (event) {
+        if (event.animationName === "ba-part-down") {
+          event.target.closest(".ba-zap").classList.remove("ba-zap");
+        }
+      });
+    });
     shadow.appendChild(style);
     shadow.appendChild(gradients);
     shadow.appendChild(panel);

@@ -474,6 +474,28 @@
   // Bare host[:port] of a URL, for diagnostics that must never carry the query
   // string — segment URLs pack the viewer's mid, buvid, IP-derived oi and signed
   // access tokens there, and the report is meant to be shared. "" on failure.
+  // The speed chart is one line, coloured by server. A run is a stretch of
+  // samples from one server, and this returns the run the next sample belongs
+  // to: `last`, or a new one. `left` marks a run the video moved away from,
+  // which the chart draws in the slow colour. Opening another video starts a
+  // new run too, but says nothing about the server of the last one.
+  function serverRun(last, cid, host) {
+    if (!last) {
+      return { cid: cid, host: host, left: false };
+    }
+    // Samples from before the first request belong to the server it goes to.
+    if (last.cid === null || (last.cid === cid && !last.host)) {
+      last.cid = cid;
+      last.host = host;
+      return last;
+    }
+    if (last.cid === cid && last.host === host) {
+      return last;
+    }
+    last.left = last.cid === cid;
+    return { cid: cid, host: host, left: false };
+  }
+
   function hostOf(value) {
     try {
       return new URL(String(value)).host;
@@ -667,6 +689,7 @@
     isLinkTransfer,
     unionDurationMs,
     aggregateThroughput,
+    serverRun,
     hostOf,
     rankHosts,
     rewriteJsonText,

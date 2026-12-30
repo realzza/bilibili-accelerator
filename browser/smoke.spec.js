@@ -12,7 +12,7 @@ const {
 // renders. Routing decisions stay with the unit tests, and playback against
 // the real site stays a manual check before a release.
 
-const LIGHT_INK = "rgb(23, 32, 42)";
+const LIGHT_INK = "rgb(20, 32, 43)";
 const DARK_INK = "rgb(232, 237, 242)";
 
 const badge = (page) => page.getByRole("button", { name: "Bilibili Accelerator" });
@@ -69,7 +69,7 @@ test("a fragment the player downloads shows up in the panel", async ({ page, sit
   expect(site.segments).toEqual([ISSUED_VIDEO]);
   await expect(page.locator("#ba-word")).toHaveText("Playing smoothly");
   await expect(page.locator("#ba-note")).toHaveText("Native server · Overseas · Tencent Cloud");
-  // The speed card leaves its empty state on the meter's next tick, which is
+  // The chart unfolds on the meter's next tick, which is
   // also the first time the chart is drawn on a real canvas.
   await expect(page.locator("#ba-speed")).not.toHaveClass(/empty/);
   await expect(page.locator("#ba-spd-canvas")).toBeVisible();
@@ -116,15 +116,38 @@ test("the panel follows the system theme until one is picked, and keeps the pick
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(word).toHaveCSS("color", DARK_INK);
 
-  await page.getByRole("button", { name: "Light theme" }).click();
+  await page.locator("#ba-adv-toggle").click();
+  await page.getByRole("button", { name: "Light", exact: true }).click();
   await expect(word).toHaveCSS("color", LIGHT_INK);
-  await page.getByRole("button", { name: "中" }).click();
+  await page.getByRole("button", { name: "中文" }).click();
   await expect(word).toHaveText("播放流畅");
 
   await page.reload();
   await badge(page).click();
   await expect(word).toHaveText("播放流畅");
   await expect(word).toHaveCSS("color", LIGHT_INK);
+});
+
+test("opening Advanced folds the chart away and leaves its button under the pointer", async ({ page }) => {
+  await badge(page).click();
+  await page.evaluate(async () => {
+    const info = await window.fixture.fetchPlayurl();
+    return window.fixture.loadSegment(info.data.dash.video[0].baseUrl);
+  });
+  const chart = page.locator("#ba-spd-canvas");
+  const toggle = page.locator("#ba-adv-toggle");
+  await expect(chart).toBeVisible();
+  const settings = page.getByRole("checkbox", { name: "Auto-switch servers" });
+  await expect(settings).toBeHidden();
+  await page.waitForTimeout(400);
+  const before = await toggle.boundingBox();
+  await toggle.click();
+  await expect(settings).toBeVisible();
+  await expect(chart).toBeHidden();
+  expect(await toggle.boundingBox()).toEqual(before);
+  await toggle.click();
+  await expect(settings).toBeHidden();
+  await expect(chart).toBeVisible();
 });
 
 test("the keyboard reaches the badge, and the panel only while it is open", async ({ page, browserName }) => {
@@ -202,6 +225,7 @@ test.describe("in a Chinese browser", () => {
   test("the panel starts in Chinese and keeps a language that was picked", async ({ page }) => {
     await badge(page).click();
     await expect(page.locator("#ba-word")).toHaveText("播放流畅");
+    await page.locator("#ba-adv-toggle").click();
     await page.getByRole("button", { name: "EN", exact: true }).click();
     await page.reload();
     await badge(page).click();
@@ -307,7 +331,7 @@ function statusTexts(strings) {
 }
 
 // Runs in the page. Returns every note that isn't exactly one line: the
-// switch rows as rendered, and each status text set into its own element.
+// notes under switches as rendered, and each status text set into its own element.
 function notesOffOneLine(texts) {
   const shadow = document.getElementById("bili-accelerator-button").shadowRoot;
   const lines = (el) => {
@@ -349,9 +373,9 @@ test.describe("with room for the whole panel", () => {
     await page.locator("#ba-adv-toggle").click();
     // A fixed server shows the rows that auto selection hides.
     await page.locator("select:has(option[value=fixed])").selectOption("fixed");
-    for (const [lang, button] of [["en", "EN"], ["zh", "中"]]) {
+    for (const [lang, button] of [["en", "EN"], ["zh", "中文"]]) {
       await page.getByRole("button", { name: button, exact: true }).click();
-      await expect(page.locator("#ba-adv-label")).toHaveText(strings[lang].advHide);
+      await expect(page.locator("#ba-adv-toggle")).toHaveText(strings[lang].advanced);
       off[lang] = await page.evaluate(notesOffOneLine, statusTexts(strings[lang]));
     }
     expect(off).toEqual({ en: [], zh: [] });

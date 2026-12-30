@@ -369,3 +369,23 @@ test("an overseas mirror on a PCDN-ish port is still caught", () => {
   assert.equal(detail.changed, true);
   assert.equal(detail.reason, "pcdn-host");
 });
+
+test("the speed chart splits where the video changes servers", () => {
+  const samples = [
+    [null, null],           // before the page has a video
+    ["1", null],            // its playurl is in, nothing requested yet
+    ["1", "slow.example"], ["1", "slow.example"],
+    ["1", "fast.example"], ["1", "fast.example"],
+    ["2", "fast.example"],  // the next video
+    ["2", "other.example"]
+  ];
+  const runs = [];
+  samples.forEach(([cid, host]) => runs.push(core.serverRun(runs[runs.length - 1], cid, host)));
+  assert.deepEqual([...new Set(runs)], [
+    { cid: "1", host: "slow.example", left: true },
+    { cid: "1", host: "fast.example", left: false },
+    { cid: "2", host: "fast.example", left: true },
+    { cid: "2", host: "other.example", left: false }
+  ]);
+  assert.equal(runs[0], runs[3], "samples from before the first request join its server's run");
+});

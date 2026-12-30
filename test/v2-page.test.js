@@ -410,7 +410,7 @@ test("the address placeholder and the Custom label follow the panel language", (
   const customOption = panel.hostSelect.__children.at(-1);
   const languageButtons = panel.document.getElementById("ba-lang-seg").__children;
   assert.equal(panel.hostInput.placeholder, "Enter a server address");
-  languageButtons[2].dispatch("click");
+  languageButtons[0].dispatch("click");
   assert.equal(panel.hostInput.placeholder, "请输入服务器地址",
     "applyLang() must refresh placeholders, not only [data-i18n] text");
   assert.equal(customOption.textContent, "自定义…");
@@ -510,16 +510,6 @@ test("a PCDN base URL gives way to Bilibili's own backup, and backupUrl gains no
     ] } }
   }));
   assert.deepEqual(Array.from(healthy.data.dash.video[0].backupUrl), [cdn], "issued backups stay as issued");
-});
-
-test("advanced toggle is pinned as the panel footer (stays under cursor)", () => {
-  const src = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
-  const bodyIdx = src.indexOf("panel.appendChild(body)");
-  const toggleIdx = src.indexOf("panel.appendChild(advToggle)");
-  assert.ok(bodyIdx !== -1 && toggleIdx !== -1, "panel appends body and advToggle");
-  // The toggle must be appended last so expanding grows the panel upward
-  // while the toggle stays put at the bottom.
-  assert.ok(toggleIdx > bodyIdx, "advToggle is the bottom-most element");
 });
 
 test("diagnostics redacts media URLs to bare hosts (no tokens leak)", () => {
