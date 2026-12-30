@@ -1,115 +1,117 @@
 # <img src="docs/assets/logo.svg" alt="" width="40" align="top">&nbsp;Bilibili Accelerator
 
-[English](./README.en.md) · [Greasy Fork](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) · 当前版本 v0.5.1
+**海外观看 B 站，线路变慢时自动切换到更快的一条。**
 
-海外看 B 站，热门视频一般没什么问题，冷门视频经常一会儿流畅、一会儿卡死。
+[![Greasy Fork 版本](https://img.shields.io/greasyfork/v/582026?label=Greasy%20Fork)](https://greasyfork.org/zh-CN/scripts/582026-bilibili-accelerator) [![安装量](https://img.shields.io/greasyfork/dt/582026?label=%E5%AE%89%E8%A3%85%E9%87%8F)](https://greasyfork.org/zh-CN/scripts/582026-bilibili-accelerator) [![Star](https://img.shields.io/github/stars/realzza/bilibili-accelerator?style=flat&label=Star)](https://github.com/realzza/bilibili-accelerator/stargazers) [![MIT](https://img.shields.io/github/license/realzza/bilibili-accelerator?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](./LICENSE)
 
-这个用户脚本用来改善这种情况：它在浏览器里观察播放过程，遇到明显不稳的连接时自动调整，并把实时下载速度显示在面板上。播放正常时不会介入。
+[安装](#安装) · [常见问题](#常见问题) · [English](./README.en.md)
 
-| ☀️ 浅色 | 🌙 深色 |
-| :---: | :---: |
-| <img src="docs/assets/panel-light.jpg" alt="Bilibili Accelerator 浅色面板" width="360"> | <img src="docs/assets/panel-dark.jpg" alt="Bilibili Accelerator 深色面板" width="360"> |
+海外看热门视频通常流畅，冷门视频却反复缓冲。海外节点只缓存观看量高的内容，其余需要从国内取回。在同一分钟、同一海外节点上，热门 4K 视频的下载速度为 94 Mbps，新上传的视频只有 4–8 Mbps。
+
+Bilibili Accelerator 持续测量播放器的实际下载速度。原线路跟不上播放时，它比较其他线路，切换到明显更快的一条，无需刷新页面。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-zh-dark.png">
+    <img src="docs/assets/panel-zh-light.png" alt="面板显示播放流畅、已切换到大陆线路，以及实时下载速度" width="340">
+  </picture>
+  <br><sub>控制面板，画面中的速度为演示数据</sub>
+</p>
+
+## 特点
+
+- **每个视频单独判断。** 同一条线路对不同视频的速度可相差十倍，因此不使用固定排名。
+- **不干预正常播放。** 原线路速度足够时，不发起额外测速，也不更换线路。
+- **切换有门槛。** 备选线路至少快 1.5 倍才会启用，避免来回切换。
+- **避开 P2P 节点。** 视频被分配到 PCDN 时，改用 B 站同时提供的 CDN 地址。
+- **支持 Safari**，以及 Chrome、Edge 和 Firefox。
+- **不收集数据。** 没有统计和上报，代码以 MIT 许可证开源。
+
+## 实测
+
+| | 切换前 | 切换后 |
+| --- | --- | --- |
+| 下载速度 | 1–2 Mbps | 16–47 Mbps |
+| 已缓冲 | 4–9 秒 | 70 秒，用时 8–24 秒 |
+
+<sub>2026 年 9 月于美国西海岸测试，Chromium，已登录，两个冷门视频各一次，开播后均未卡顿。为触发切换，测试中将原线路指定为一条慢线路。实际效果因地区和运营商而异，完整记录见 [docs/vod-routing.md](docs/vod-routing.md#validation-so-far)。</sub>
 
 ## 安装
 
-Chrome / Edge / Firefox 先装 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)，然后从下面任意一个地址装脚本：
+1. 安装脚本管理器。Chrome、Edge 和 Firefox 使用 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)，Safari 使用 [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)。
+2. 授予权限。
+   - Chrome、Edge：在扩展管理页打开脚本管理器的「详细信息」，开启「允许用户脚本」。没有该选项时，开启「开发者模式」或更新浏览器。
+   - Safari：在 Safari 设置中启用 Userscripts，并允许其访问 `bilibili.com`。
+3. **[从 Greasy Fork 安装脚本](https://greasyfork.org/zh-CN/scripts/582026-bilibili-accelerator)**，后续版本自动更新。无法访问时使用 [GitHub 备用地址](https://raw.githubusercontent.com/realzza/bilibili-accelerator/main/dist/bilibili-accelerator.user.js)。
+4. 刷新已打开的 B 站页面。右下角出现 ⚡ 即安装成功。
 
-- [Greasy Fork 脚本页](https://greasyfork.org/en/scripts/582026-bilibili-accelerator)（推荐，能自动更新）
-- [直接安装 `.user.js`](https://update.greasyfork.org/scripts/582026/Bilibili%20Accelerator.user.js)
-- [GitHub Raw 备用地址](https://raw.githubusercontent.com/realzza/bilibili-accelerator/main/dist/bilibili-accelerator.user.js)
-- [GitHub Releases](https://github.com/realzza/bilibili-accelerator/releases/latest)
+Chrome 和 Edge 也可以不使用脚本管理器：下载本仓库，在扩展管理页开启「开发者模式」，加载 `dist/extension` 目录。
 
-装完刷新一下已经打开的 B 站页面。右下角出现 ⚡ 就说明脚本跑起来了。
+## 使用
 
-### Safari
+安装后自动生效，无需设置。点击 ⚡ 可查看当前线路和下载速度，以下选项按需使用：
 
-Safari 上没有 Tampermonkey，用 [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887) 这个扩展：
+| 选项 | 作用 |
+| --- | --- |
+| 测试其他线路 | 视频卡顿或线路速度不足时出现，立即比较各线路 |
+| 服务器 | 默认按实测选择，也可以固定使用某一条线路 |
+| 停止带宽共享 | 阻止网页通过 P2P 占用上传带宽，默认关闭，刷新后生效 |
 
-1. 从 App Store 装 Userscripts。
-2. 在 Safari 设置里启用它，并允许访问 `bilibili.com`。
-3. 打开上面的 Greasy Fork 或 GitHub Raw 地址完成安装。
-4. 刷新已经打开的 B 站页面。
+网页全屏时 ⚡ 自动隐藏，将指针移到右下角即可重新显示。
 
-### 本地扩展（Chrome / Edge）
+## 常见问题
 
-不想用脚本管理器的话，仓库也能直接构建成 Manifest V3 扩展：
+**页面上没有 ⚡**
 
-```sh
-npm run build
-```
+刷新页面，并检查安装步骤 2 的权限是否已开启。
 
-然后打开 `chrome://extensions`，开启「开发者模式」，选择 `dist/extension`。
+**仍然卡顿**
 
-## 面板与设置
+在「高级设置」中点击「复制诊断报告」，连同视频地址和所在地区提交到 [Issues](https://github.com/realzza/bilibili-accelerator/issues)。报告不包含带签名的媒体地址。
 
-- 面板顶部是当前状态，下面是实时下载速度曲线。拿不到速度数据时，会退回显示前方缓冲了多少秒。
-- 明暗跟随系统。点顶部的日 / 月开关之后，就变成你手动指定的浅色或深色。
-- 高级设置里有 7 套主题色：哔哩蓝、青碧、翠绿、星紫、少女粉、落日橙、石墨灰。
-- 状态栏注明当前使用的线路：原生线路（B 站为该视频分配的线路）或切换后的线路。实时速度只在下方的下载速度卡片中显示。
-- 本视频卡过或线路速度不足时，面板提供「测试其他线路」：立即比较几条线路，只在明显更快时切换，不保存设置，也不刷新页面。
-- 带宽保护默认关闭，开启后会限制页面占用你的上传带宽，需要刷新页面生效。
-- 网页全屏时 ⚡ 会淡出，鼠标移到右下角就能重新唤出。
+**手机 App 或电视能否使用**
 
-## 版本
+不能，本项目只支持浏览器中的 B 站播放器。在路由器上改写线路的限制见 [docs/router-proxy.md](docs/router-proxy.md)。
 
-完整说明见 [Releases](https://github.com/realzza/bilibili-accelerator/releases)。
+**哪些情况无法改善**
+
+版权地区限制、源文件损坏，以及本地网络自身的故障。
+
+## 更新记录
+
+**v0.5.1**：面板和 ⚡ 按钮加入状态动效，线路选择逻辑不变。
+
+<details>
+<summary>历史版本</summary>
 
 | 版本 | 主要变化 |
 | --- | --- |
-| v0.5.1 | 面板加入状态动效。播放流畅时，状态点向外扩散光圈，速度曲线上有高光流过，曲线末端发出脉冲；测试线路时状态点外有弧线环绕，缓冲时光圈向内收拢；网络较慢、就绪和关闭三种状态保持静止。⚡ 按钮不循环播放动画：悬停时闪电闪动一次，按下时略微缩小，视频切换线路时闪电闪动并向外扩散一圈光环；按钮外圈的描边改为粗细、明暗一致。面板打开期间速度曲线逐帧重绘，在每秒一次的采样之间连续推进，读数过渡到新值，曲线末端的圆点不再被图表边缘裁切。面板关闭、标签页位于后台或系统开启「减弱动态效果」时不运行动画。线路选择逻辑未改动 |
-| [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | 线路改为按实测决定：每个视频先使用原生线路，速度不足时比较备选线路并切换到明显更快的一条；取消加载时测速、排序缓存和逐个轮换；「测试其他线路」取代「还在卡？再加把劲」 |
-| [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | 固定服务器改为下拉选择，可填写自定义地址，不再提供 Akamai |
-| [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | 修复后台播放卡住；候选服务器覆盖境内外两档并按实测吞吐排序；直播页 ⚡ 自动隐藏 |
-| [v0.3.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.3.0) | 面板深浅色 + 7 套主题色；顶部主题 / 语言改成同一套滑动控件。核心逻辑没动 |
-| [v0.2.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.3) | 直播场景的稳定性修复；探测逻辑更准确；卡顿恢复会持续重试 |
-| [v0.2.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.2) | 速度曲线按「数据真正在传输的时段」算，缓冲填满时不再假装掉到 0 |
-| [v0.2.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.1) | 面板加上实时下载速度曲线，拿不到速度数据时退回显示缓冲时长 |
-| [v0.2.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.0) | 大改版：自动优化播放连接、卡顿自动恢复、中英文面板、可选带宽保护 |
-| [v0.1.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.3) | 悬浮图标改成纯 ⚡，网页全屏自动淡出，不再压住全屏按钮 |
-| [v0.1.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.2) | 悬浮控件和设置面板重做 |
-| [v0.1.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.1) | 首个可直接安装的用户脚本版本 |
+| [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | 改为按每个视频的实测速度选择线路，取代缓存排名和逐个轮换 |
+| [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | 固定服务器改为下拉选择，可填写自定义地址 |
+| [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | 修复后台播放卡顿，候选线路覆盖境内外 |
+| [v0.3.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.3.0) | 面板支持深浅色和七种主题色 |
+| [v0.2.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.3) | 提升直播稳定性，卡顿恢复持续重试 |
+| [v0.2.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.2) | 速度只按实际传输时间计算 |
+| [v0.2.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.1) | 新增实时下载速度曲线 |
+| [v0.2.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.0) | 新增自动选择线路、卡顿恢复和中英文面板 |
+| [v0.1.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.3) | 网页全屏时自动隐藏悬浮按钮 |
+| [v0.1.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.2) | 重做悬浮按钮和设置面板 |
+| [v0.1.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.1) | 首个用户脚本版本 |
 
-## 遇到问题
-
-先看右下角有没有 ⚡。刚装完或刚更新的话，已经开着的 B 站页面必须刷新一次。
-
-Chrome / Edge 上一直没有 ⚡，Tampermonkey 还提示「script hasn't run yet」或让你打开「allow user scripts」——这是新版 Tampermonkey（Manifest V3）的规矩，浏览器要你手动放行一次才让它注入脚本，跟本脚本无关。开一下就好：
-
-- **Chrome**：进 `chrome://extensions`，点开 Tampermonkey 的「详细信息」，把「允许用户脚本」打开。老版本没这个开关的话，把右上角「开发者模式」打开就行。
-- **Edge**：进 `edge://extensions/`，先开左下角「开发人员模式」，再点开 Tampermonkey 的「详细信息」，把「允许用户脚本」打开。找不到这个开关的话是 Edge 太旧了，更新一下再看。
-
-还是卡的话，打开「高级设置」→「复制诊断报告」，然后带上视频地址、你所在的地区和具体现象发到 [Issues](https://github.com/realzza/bilibili-accelerator/issues)。报告只包含必要的诊断信息，不含带签名参数的完整媒体地址。
-
-## 限制
-
-- 只管浏览器里的 B 站网页播放器，Apple TV 和手机 App 不在范围内。
-- 网络状况本身就随地区和运营商变。脚本能改善一部分情况，但解决不了版权地区限制、源文件本身有问题，或者你本地网络的锅。
-- 软路由方案为什么基本不管用（以及原生 App 的证书固定问题），见 [docs/router-proxy.md](docs/router-proxy.md)。
+</details>
 
 ## 开发
 
 ```sh
-npm test
-npm run build
-```
-
-`npm test` 是单元测试，不用装任何依赖。面板和页面钩子另有一组浏览器测试：把构建好的用户脚本注入一个本地伪造的视频页，在 Chromium 和 WebKit 里跑，不访问 B 站。
-
-```sh
 npm install
 npx playwright install chromium webkit
-npm run test:browser
+npm test              # 单元测试，不需要安装依赖
+npm run test:browser  # 在本地模拟页面上测试，不访问 B 站
+npm run build         # 生成 dist/
 ```
 
-构建产物：
+`dist/` 随源码一起提交，CI 会检查两者是否一致。版本号只在 `package.json` 中修改。线路选择的设计见 [docs/vod-routing.md](docs/vod-routing.md)。
 
-```text
-dist/bilibili-accelerator.user.js
-dist/extension/
-```
-
-版本号只在 `package.json` 里改，构建脚本会同步用户脚本头和扩展 manifest。`dist/` 是提交进仓库的，CI 会检查它和 `src/` 是否一致，所以提交前记得重新构建。
-
-## License
+## 许可证
 
 [MIT](./LICENSE)
