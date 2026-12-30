@@ -100,7 +100,11 @@ Chrome 和 Edge 也可以不使用脚本管理器：下载本仓库，在扩展�
 
 </details>
 
-## 开发
+## 参与贡献
+
+<a href="https://github.com/realzza/bilibili-accelerator/graphs/contributors"><img src="https://contrib.rocks/image?repo=realzza/bilibili-accelerator&anon=1" alt="贡献者头像"></a>
+
+感谢以上贡献者。欢迎通过 [Issue](https://github.com/realzza/bilibili-accelerator/issues) 反馈问题，或提交 [Pull Request](https://github.com/realzza/bilibili-accelerator/pulls)。本地开发：
 
 ```sh
 npm install

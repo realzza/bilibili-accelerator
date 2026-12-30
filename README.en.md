@@ -100,7 +100,11 @@ Regional licensing, a damaged source file, or a fault in your own network.
 
 </details>
 
-## Development
+## Contributing
+
+<a href="https://github.com/realzza/bilibili-accelerator/graphs/contributors"><img src="https://contrib.rocks/image?repo=realzza/bilibili-accelerator&anon=1" alt="Contributor avatars"></a>
+
+Thanks to everyone above. Bug reports are welcome in [Issues](https://github.com/realzza/bilibili-accelerator/issues), and so are [pull requests](https://github.com/realzza/bilibili-accelerator/pulls). To work on it locally:
 
 ```sh
 npm install
