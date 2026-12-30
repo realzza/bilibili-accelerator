@@ -65,7 +65,7 @@
       mark: [["#0e0e0f", GOLD], [CHAMPAGNE, GOLD]],
       badge: { rim: "#0e0e0f", up: CHAMPAGNE, down: GOLD },
       warn: "#e4502a",
-      darkSurface: { "--ba-surface": "rgba(14,14,15,.975)", "--ba-card": "#151516", "--ba-border": "#2b2922" }
+      darkSurface: { "--ba-surface": "#0e0e0f", "--ba-hair": "#2b2922" }
     }
   });
 
