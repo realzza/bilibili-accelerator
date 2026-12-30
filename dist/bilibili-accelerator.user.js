@@ -412,6 +412,19 @@
     return (bytes * 8 / 1e6) / (durationMs / 1000);
   }
 
+  // Whether a finished media transfer can be read as link speed. A fragment
+  // replayed from the browser's cache fires the same events as a download, so
+  // only its timing gives it away. Small ones finish within a few ms. A 4K
+  // fragment of several MB can take longer than that, but arrives at 7 Gbps or
+  // more, well past what one connection to a CDN reaches on a gigabit line.
+  const MIN_TRANSFER_MS = 8;
+  const MAX_LINK_MBPS = 2000;
+
+  function isLinkTransfer(bytes, durationMs) {
+    return bytes > 0 && durationMs >= MIN_TRANSFER_MS &&
+      throughputMbps(bytes, durationMs) <= MAX_LINK_MBPS;
+  }
+
   // Total length of a set of [start, end] intervals with overlaps merged, so
   // two segments downloaded in parallel count their shared time only once.
   function unionDurationMs(intervals) {
@@ -661,6 +674,7 @@
     filterLiveUrlInfo,
     selectTarget,
     throughputMbps,
+    isLinkTransfer,
     unionDurationMs,
     aggregateThroughput,
     hostOf,
@@ -2862,7 +2876,6 @@
   const SPEED_SAMPLES = 60;       // ~60s of history at 1s resolution
   const SPEED_TICK_MS = 1000;
   const SPEED_WINDOW_MS = 3000;   // trailing window for active-throughput math
-  const MIN_TRANSFER_MS = 8;      // ignore sub-8ms reads (cache hits) as rate noise
   const speed = {
     mode: "speed",                // "speed" (Mbps) | "buffer" (seconds ahead)
     mbpsSeries: [],
@@ -2906,9 +2919,9 @@
       return;
     }
     speed.sawBytes = true;
-    // Near-instant reads are cache hits, not the network — counting them would
-    // spike the rate to absurd values, so only their "bytes seen" flag matters.
-    if (end - start >= MIN_TRANSFER_MS) {
+    // Cache reads are not the network. Counting one would put the peak in the
+    // thousands of Mbps, so only their "bytes seen" flag matters.
+    if (core.isLinkTransfer(bytes, end - start)) {
       speed.transfers.push({ start: start, end: end, bytes: bytes });
     }
   }
