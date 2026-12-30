@@ -1,14 +1,14 @@
 # <img src="docs/assets/logo.svg" alt="" width="40" align="top">&nbsp;Bilibili Accelerator
 
-**A lightweight script for watching Bilibili from abroad. It leaves a fast server alone and moves the video off a slow one. For Safari and Chrome alike.**
+**Watch Bilibili from abroad. When a video stalls, it moves to a faster server. Lightweight, for Safari and Chrome.**
 
 [![Greasy Fork version](https://img.shields.io/greasyfork/v/582026?label=Greasy%20Fork)](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) [![Installs](https://img.shields.io/greasyfork/dt/582026?label=installs)](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) [![Stars](https://img.shields.io/github/stars/realzza/bilibili-accelerator?style=flat&label=stars)](https://github.com/realzza/bilibili-accelerator/stargazers) [![MIT](https://img.shields.io/github/license/realzza/bilibili-accelerator)](./LICENSE)
 
-[Install](#install) · [How it differs](#how-it-differs) · [FAQ](#faq) · [中文](./README.md)
+[Install](#install) · [Features](#features) · [FAQ](#faq) · [中文](./README.md)
 
 Outside mainland China, popular Bilibili videos play well and the rest keep buffering. Overseas servers only hold what many people watch; anything else has to be fetched from China first. Within the same minute, one overseas server delivered a popular 4K video at 94 Mbps and a new upload at 4–8 Mbps.
 
-Bilibili Accelerator measures how fast the player is actually downloading. If the current server can't keep up, it compares others and moves the video to one that is clearly faster. There is no server to pick and no page to reload.
+Bilibili Accelerator measures how fast the video is actually downloading. If that can't keep up with playback, it moves the video to a faster server without reloading the page.
 
 <p align="center">
   <picture>
@@ -18,26 +18,14 @@ Bilibili Accelerator measures how fast the player is actually downloading. If th
   <br><sub>The control panel, with demo speeds</sub>
 </p>
 
-## How it differs
+## Features
 
-- **Idle until needed.** While the original server is fast enough, no extra tests run and nothing is switched. P2P nodes are the one exception: a video assigned to a PCDN node uses the regular CDN address Bilibili supplies with it.
-- **Bilibili's player stays in charge.** The script changes only the address a video is downloaded from. Downloading, buffering, quality and autoplay are still the player's.
-- **No server to pick.** The same server can be ten times faster on one video than on another, so each video is judged separately and there is no fixed ranking. Another server has to be at least 1.5× faster to take over, which keeps playback from bouncing between two.
-- **The same in Safari as in Chrome.** Both run one script with the same features and no compatibility mode. In Safari the free Userscripts app is enough. Every change is tested in Chromium and WebKit. Edge and Firefox work too.
-- **Lightweight.** Under 60 KB compressed, with no third-party code and no special permissions from the script manager. An automatic comparison downloads 1.5 MB at most.
-- **Collects nothing.** No analytics, no reporting, and the code is open under the MIT license.
-
-There are three common ways to deal with slow servers:
-
-| | Bilibili Accelerator | Fixed server | Multi-connection download |
-| --- | --- | --- | --- |
-| Method | Moves to a faster server when the current one is slow | Sends every video to a server you chose | Downloads from several servers over many connections |
-| Picking a server | Not needed | Needed | Usually not needed |
-| When the original server is fast | Does nothing | Still uses the chosen server | Still downloads through the script |
-| Who downloads the video | Bilibili's player | Bilibili's player | The script |
-| Best for | Less popular videos that stall, with nothing to manage afterwards | Knowing which server is fastest for you | Connections where no single server can carry the quality you want |
-
-<sub>Based on how similar scripts described themselves in December 2026. Individual scripts vary.</sub>
+- Tests and switches servers by itself, for each video separately
+- Works in Safari, Chrome, Edge and Firefox
+- Under 60 KB compressed, and needs no extra permissions
+- Changes nothing while the server is fast enough
+- Moves videos off P2P (PCDN) nodes to Bilibili's regular CDN
+- Collects no data; MIT licensed
 
 ## Measured results
 

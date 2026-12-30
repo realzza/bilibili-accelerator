@@ -1,14 +1,14 @@
 # <img src="docs/assets/logo.svg" alt="" width="40" align="top">&nbsp;Bilibili Accelerator
 
-**海外看 B 站的轻量脚本。线路够快时不介入，跟不上播放时自动切换到更快的一条。Safari 和 Chrome 都能用。**
+**海外看 B 站卡顿时，自动换到更快的线路。轻量，支持 Safari 和 Chrome。**
 
 [![Greasy Fork 版本](https://img.shields.io/greasyfork/v/582026?label=Greasy%20Fork)](https://greasyfork.org/zh-CN/scripts/582026-bilibili-accelerator) [![安装量](https://img.shields.io/greasyfork/dt/582026?label=%E5%AE%89%E8%A3%85%E9%87%8F)](https://greasyfork.org/zh-CN/scripts/582026-bilibili-accelerator) [![Star](https://img.shields.io/github/stars/realzza/bilibili-accelerator?style=flat&label=Star)](https://github.com/realzza/bilibili-accelerator/stargazers) [![MIT](https://img.shields.io/github/license/realzza/bilibili-accelerator?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](./LICENSE)
 
-[安装](#安装) · [有什么不同](#有什么不同) · [常见问题](#常见问题) · [English](./README.en.md)
+[安装](#安装) · [特点](#特点) · [常见问题](#常见问题) · [English](./README.en.md)
 
 海外看热门视频通常流畅，冷门视频却反复缓冲。海外节点只缓存观看量高的内容，其余需要从国内取回。在同一分钟、同一海外节点上，热门 4K 视频的下载速度为 94 Mbps，新上传的视频只有 4–8 Mbps。
 
-Bilibili Accelerator 持续测量播放器的实际下载速度。原线路跟不上播放时，它比较其他线路，切换到明显更快的一条。无需挑选节点，也无需刷新页面。
+Bilibili Accelerator 会测量视频的实际下载速度。速度跟不上播放时，它换到一条更快的线路，页面不用刷新。
 
 <p align="center">
   <picture>
@@ -18,26 +18,14 @@ Bilibili Accelerator 持续测量播放器的实际下载速度。原线路跟�
   <br><sub>控制面板，画面中的速度为演示数据</sub>
 </p>
 
-## 有什么不同
+## 特点
 
-- **不卡时不介入。** 原线路速度足够时，不发起额外测速，也不更换线路。唯一的例外是 P2P 节点：视频被分配到 PCDN 时，改用 B 站同时提供的 CDN 地址。
-- **不接管播放器。** 脚本只改变下载地址。下载、缓冲、清晰度和连播仍由 B 站播放器处理。
-- **不用挑节点。** 同一条线路对不同视频的速度可相差十倍，因此每个视频单独判断，不使用固定排名。备选线路至少快 1.5 倍才会启用，避免来回切换。
-- **Safari 与 Chrome 功能相同。** 两者使用同一份脚本，Safari 上配合免费的 Userscripts 即可运行，没有单独的兼容模式。每次改动都在 Chromium 和 WebKit 两种内核上测试。Edge 和 Firefox 也可以使用。
-- **轻量。** 压缩后不到 60 KB，没有第三方依赖，不向脚本管理器申请特殊权限。自动比较一次线路最多下载 1.5 MB。
-- **不收集数据。** 没有统计和上报，代码以 MIT 许可证开源。
-
-常见的解决办法有三类：
-
-| | Bilibili Accelerator | 固定节点 | 多线程下载 |
-| --- | --- | --- | --- |
-| 做法 | 线路变慢时换到更快的一条 | 所有视频使用指定的节点 | 用多条连接从多个节点同时下载 |
-| 需要挑选节点 | 否 | 是 | 通常不需要 |
-| 原线路够快时 | 不介入 | 仍使用指定节点 | 仍由脚本下载 |
-| 由谁下载视频 | B 站播放器 | B 站播放器 | 脚本 |
-| 适合 | 冷门视频卡顿，希望装好后不再操作 | 已知哪个节点最快 | 任何单条线路都达不到所选清晰度的码率 |
-
-<sub>根据同类脚本 2026 年 12 月的公开说明整理，具体行为因脚本而异。</sub>
+- 自动测速和换线，每个视频单独判断，装好就能用
+- 支持 Safari、Chrome、Edge 和 Firefox
+- 脚本压缩后不到 60 KB，不需要额外权限
+- 线路够快时保持原样
+- 分到 P2P 节点（PCDN）的视频会改走普通 CDN
+- 不收集数据，MIT 许可证开源
 
 ## 实测
 
