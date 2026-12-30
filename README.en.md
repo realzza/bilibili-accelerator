@@ -79,13 +79,14 @@ Regional licensing, a damaged source file, or a fault in your own network.
 
 ## Releases
 
-**v0.5.1**: status animations for the panel and the ⚡ badge. Server selection is unchanged.
+**v0.5.2**: server switching now works on Bilibili's international pages and after changing episodes, and cached data no longer counts toward the peak download speed.
 
 <details>
 <summary>Earlier versions</summary>
 
 | Version | Main change |
 | --- | --- |
+| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | Status animations for the panel and the ⚡ badge |
 | [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | Servers chosen per video by measured speed, replacing the cached ranking and rotation |
 | [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | Fixed server became a dropdown with a custom address |
 | [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | Fixed stalls in background playback; candidates cover mainland and overseas servers |

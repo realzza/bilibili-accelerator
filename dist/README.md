@@ -79,13 +79,14 @@ Chrome 和 Edge 也可以不使用脚本管理器：下载本仓库，在扩展�
 
 ## 更新记录
 
-**v0.5.1**：面板和 ⚡ 按钮加入状态动效，线路选择逻辑不变。
+**v0.5.2**：在 B 站国际版页面和番剧换集后也能切换线路，下载速度峰值不再计入缓存数据。
 
 <details>
 <summary>历史版本</summary>
 
 | 版本 | 主要变化 |
 | --- | --- |
+| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | 面板和 ⚡ 按钮加入状态动效 |
 | [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | 改为按每个视频的实测速度选择线路，取代缓存排名和逐个轮换 |
 | [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | 固定服务器改为下拉选择，可填写自定义地址 |
 | [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | 修复后台播放卡顿，候选线路覆盖境内外 |
