@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-  <!-- 16px cut of logo.svg, used for icon-16.png. At this size the rounded
-       bolt blurs into a plus sign, so this one is larger, unrounded, and has
-       its straight edges on whole pixels. -->
+  <!-- 16px cut of logo.svg, used for icon-16.png. The gap is wider and the
+       corners are tighter, so the two pieces stay apart at this size. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3b8ef0"/>
-      <stop offset=".25" stop-color="#8682f6"/>
-      <stop offset=".5" stop-color="#b978e7"/>
-      <stop offset=".75" stop-color="#e072c6"/>
-      <stop offset="1" stop-color="#fb7299"/>
+    <linearGradient id="up" x1=".25" y1=".07" x2=".75" y2=".93">
+      <stop stop-color="#2cc3f8"/>
+      <stop offset="1" stop-color="#008fd9"/>
+    </linearGradient>
+    <linearGradient id="down" x1=".59" y1=".01" x2=".41" y2=".99">
+      <stop stop-color="#ff8fac"/>
+      <stop offset="1" stop-color="#f04877"/>
     </linearGradient>
   </defs>
-  <rect width="16" height="16" rx="3.5" fill="url(#bg)"/>
-  <path d="M9 2 3 9h4v5l6-8H9V2Z" fill="#fff"/>
+  <path fill="url(#up)" d="M2 2.11A1.1 1.1 0 0 1 3.65 1.15L9.66 4.62A.15 .15 0 0 1 9.72 4.83L9.67 4.92A3.15 3.15 0 0 1 7.48 6.45A4.75 4.75 0 0 0 4.67 8.07A3.15 3.15 0 0 1 2.26 9.2L2.15 9.2A.15 .15 0 0 1 2 9.05Z"/>
+  <path fill="url(#down)" d="M2 10.95A.15 .15 0 0 1 2.15 10.8L2.26 10.8A4.75 4.75 0 0 0 5.9 9.1A3.15 3.15 0 0 1 7.76 8.02A4.75 4.75 0 0 0 11.05 5.72L11.1 5.63A.15 .15 0 0 1 11.31 5.57L13.86 7.05A1.1 1.1 0 0 1 13.86 8.95L3.65 14.85A1.1 1.1 0 0 1 2 13.89Z"/>
 </svg>

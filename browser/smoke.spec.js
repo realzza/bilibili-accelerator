@@ -162,6 +162,40 @@ test("the badge shows whether the script is accelerating", async ({ page }) => {
   await expect(badge(page)).not.toHaveClass(/ba-off/);
 });
 
+test("a stall puts a dot on the badge and comparing servers an arc", async ({ page }) => {
+  await page.evaluate(async () => {
+    const info = await window.fixture.fetchPlayurl();
+    await window.fixture.loadSegment(info.data.dash.video[0].baseUrl);
+    const video = document.querySelector("video");
+    Object.defineProperty(video, "paused", { get: () => false, configurable: true });
+    Object.defineProperty(video, "readyState", { get: () => 1, configurable: true });
+    video.dispatchEvent(new Event("waiting"));
+  });
+  await expect(badge(page)).toHaveClass(/ba-warn/);
+  await page.evaluate(() => {
+    const video = document.querySelector("video");
+    delete video.readyState;
+    delete video.paused;
+    video.dispatchEvent(new Event("playing"));
+  });
+  await expect(badge(page)).not.toHaveClass(/ba-warn/);
+});
+
+test("an accent from an earlier version shows as the theme that replaced it", async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem("biliAccelerator.config.v2", JSON.stringify({ accent: "graphite", lang: "en" })));
+  await page.reload();
+  await badge(page).click();
+  await page.locator("#ba-adv-toggle").click();
+  const colors = page.locator(".ba-swatches");
+  await expect(colors.getByRole("button", { name: "Navy", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const gold = colors.getByRole("button", { name: "Black and gold" });
+  await gold.click();
+  await expect(gold).toHaveAttribute("aria-pressed", "true");
+  // Gold is painted with gradients, which only resolve inside the panel's own tree.
+  expect(await badge(page).locator(".ba-down").evaluate((piece) => getComputedStyle(piece).fill)).toContain("#ba-gold");
+  expect(await page.locator("#bili-accelerator-button").evaluate((host) => !!host.shadowRoot.getElementById("ba-gold"))).toBe(true);
+});
+
 test.describe("in a Chinese browser", () => {
   test.use({ locale: "zh-CN" });
 

@@ -7,6 +7,7 @@ const vm = require("node:vm");
 function loadPage(extra) {
   const core = fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8");
   const routingSrc = fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8");
+  const themesSrc = fs.readFileSync(path.join(__dirname, "../src/core/themes.js"), "utf8");
   const page = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
 
   class FakeXHR {
@@ -39,13 +40,14 @@ function loadPage(extra) {
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
   sandbox.addEventListener = () => {};
-  vm.runInNewContext(`${core}\n${routingSrc}\n${page}`, sandbox);
+  vm.runInNewContext(`${core}\n${routingSrc}\n${themesSrc}\n${page}`, sandbox);
   return sandbox;
 }
 
 function loadPageWithVideo() {
   const core = fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8");
   const routingSrc = fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8");
+  const themesSrc = fs.readFileSync(path.join(__dirname, "../src/core/themes.js"), "utf8");
   const page = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
   const documentListeners = new Map();
   const videoListeners = new Map();
@@ -125,13 +127,14 @@ function loadPageWithVideo() {
     });
   };
 
-  vm.runInNewContext(`${core}\n${routingSrc}\n${page}`, sandbox);
+  vm.runInNewContext(`${core}\n${routingSrc}\n${themesSrc}\n${page}`, sandbox);
   return { sandbox, document, video };
 }
 
 function loadPageWithLiveHost(initialConfig) {
   const core = fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8");
   const routingSrc = fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8");
+  const themesSrc = fs.readFileSync(path.join(__dirname, "../src/core/themes.js"), "utf8");
   const page = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
   const nodes = new Map();
   const elements = [];
@@ -267,7 +270,7 @@ function loadPageWithLiveHost(initialConfig) {
   sandbox.window = sandbox;
   sandbox.addEventListener = () => {};
 
-  vm.runInNewContext(`${core}\n${routingSrc}\n${page}`, sandbox);
+  vm.runInNewContext(`${core}\n${routingSrc}\n${themesSrc}\n${page}`, sandbox);
   return { sandbox, document, elements, storage };
 }
 

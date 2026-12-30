@@ -12,7 +12,9 @@
       color: #17202a; background: #fff;
     }
     .head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
-    .head svg { width: 18px; height: 18px; color: #00aeec; }
+    .head svg { width: 22px; height: 22px; }
+    #mark-up { fill: var(--ba-up); }
+    #mark-down { fill: var(--ba-down); }
     .head h1 { font-size: 14px; font-weight: 800; margin: 0; }
     .row {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -25,28 +27,28 @@
     .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
     .slider { position: absolute; inset: 0; border-radius: 999px; background: #c9d3dd; cursor: pointer; transition: background .16s; }
     .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 2px; top: 2px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.22); transition: transform .16s; }
-    .switch input:checked + .slider { background: #00aeec; }
-    .switch input:checked + .slider:before { transform: translateX(18px); }
-    .switch input:focus-visible + .slider, button:focus-visible { outline: 2px solid #0091cc; outline-offset: 2px; }
+    .switch input:checked + .slider { background: var(--ba-fast); }
+    .switch input:checked + .slider:before { transform: translateX(18px); background: var(--ba-on); }
+    .switch input:focus-visible + .slider, button:focus-visible { outline: 2px solid var(--ba-act); outline-offset: 2px; }
     .lang-btn:focus-visible { outline-offset: -3px; }
     .hint { font-size: 11px; color: #5c6874; line-height: 1.5; margin: 12px 2px 0; }
     .lang { margin-left: auto; display: inline-flex; border: 1px solid #d5dde5; border-radius: 8px; overflow: hidden; }
     .lang-btn { border: none; background: #fff; color: #5c6874; font-size: 11px; font-weight: 700; padding: 4px 10px; cursor: pointer; }
     .lang-btn + .lang-btn { border-left: 1px solid #e5eaf0; }
-    .lang-btn.active { background: #00aeec; color: #fff; }
+    .lang-btn.active { background: var(--ba-act); color: var(--ba-on); }
     @media (prefers-color-scheme: dark) {
       body { background: #1b1f24; color: #e6eaee; }
       .row { background: #23282e; border-color: #333a42; }
       .row .note, .hint { color: #98a3ad; }
       .lang, .lang-btn + .lang-btn { border-color: #333a42; }
       .lang-btn { background: #23282e; color: #98a3ad; }
-      .lang-btn.active { background: #00aeec; color: #fff; }
+      .lang-btn.active { background: var(--ba-act); color: var(--ba-on); }
     }
   </style>
 </head>
 <body>
   <div class="head">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h7l-1 8 10-13h-7l1-7Z"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mark-up"/><path id="mark-down"/></svg>
     <h1 data-i18n="title">Bilibili Accelerator</h1>
     <div class="lang">
       <button type="button" class="lang-btn" data-lang="en">EN</button>
@@ -65,8 +67,10 @@
     </label>
   </div>
 
-  <p class="hint" data-i18n="hint">Open a Bilibili video and tap the ⚡ in the corner for live status and advanced settings.</p>
+  <p class="hint" data-i18n="hint">Open a Bilibili video and click the play icon in the corner for the current server and settings</p>
 
+  <div id="gradients"></div>
+  <script src="themes.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

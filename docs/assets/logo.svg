@@ -1,17 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- A play button cut by a wave that climbs from a slow server to a fast
+       one. The two pieces mirror each other across the cut, which is equally
+       wide all the way. The same shape in a 24-unit box is MARK in
+       src/core/themes.js. scripts/export-icons.mjs turns this file into the
+       extension's PNGs. -->
   <defs>
-    <!-- Blue to Bilibili pink. SVG blends stops in sRGB, which turns a two-stop
-         blue/pink gradient grey in the middle, so the in-between stops are
-         sampled along the OKLCH hue path instead. -->
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3b8ef0"/>
-      <stop offset=".25" stop-color="#8682f6"/>
-      <stop offset=".5" stop-color="#b978e7"/>
-      <stop offset=".75" stop-color="#e072c6"/>
-      <stop offset="1" stop-color="#fb7299"/>
+    <linearGradient id="up" x1=".25" y1=".07" x2=".75" y2=".93">
+      <stop stop-color="#2cc3f8"/>
+      <stop offset="1" stop-color="#008fd9"/>
+    </linearGradient>
+    <linearGradient id="down" x1=".59" y1=".01" x2=".41" y2=".99">
+      <stop stop-color="#ff8fac"/>
+      <stop offset="1" stop-color="#f04877"/>
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <!-- Same bolt as the on-page badge, with rounded joins. -->
-  <path transform="translate(25.6 25.6) scale(3.2)" d="M13 2 4 14h7l-1 8 10-13h-7l1-7Z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+  <g transform="translate(64 64) scale(1.46) translate(-65.7 -64)">
+    <path fill="url(#up)" d="M29 30.86A8 8 0 0 1 41 23.93L73.6 42.75A2 2 0 0 1 74.33 45.48L73.83 46.35A13.85 13.85 0 0 1 62.32 53.27A22.85 22.85 0 0 0 43.75 63.99A13.85 13.85 0 0 1 32.01 70.5L31 70.5A2 2 0 0 1 29 68.5Z"/>
+    <path fill="url(#down)" d="M29 81.5A2 2 0 0 1 31 79.5L32.01 79.5A22.85 22.85 0 0 0 51.38 68.76A13.85 13.85 0 0 1 62.64 62.26A22.85 22.85 0 0 0 81.62 50.85L82.13 49.98A2 2 0 0 1 84.86 49.25L98.41 57.07A8 8 0 0 1 98.41 70.93L41 104.07A8 8 0 0 1 29 97.14Z"/>
+  </g>
 </svg>

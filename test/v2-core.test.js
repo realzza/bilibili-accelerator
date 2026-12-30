@@ -37,9 +37,9 @@ test("language defaults to English and accepts zh", () => {
   assert.equal(core.normalizeConfig({ lang: "zh" }).lang, "zh");
 });
 
-test("appearance defaults to Bilibili blue on the system theme", () => {
+test("appearance defaults to blue and pink on the system theme", () => {
   const cfg = core.normalizeConfig();
-  assert.equal(cfg.accent, "bili");
+  assert.equal(cfg.accent, "duo");
   assert.equal(cfg.theme, "system");
 });
 
@@ -54,7 +54,7 @@ test("normalizeConfig accepts known accents and theme modes", () => {
 
 test("normalizeConfig rejects unknown accent and theme values", () => {
   const cfg = core.normalizeConfig({ accent: "chartreuse", theme: "sepia" });
-  assert.equal(cfg.accent, "bili");
+  assert.equal(cfg.accent, "duo");
   assert.equal(cfg.theme, "system");
 });
 
