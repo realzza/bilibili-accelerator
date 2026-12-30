@@ -1,114 +1,121 @@
 # <img src="docs/assets/logo.svg" alt="" width="40" align="top">&nbsp;Bilibili Accelerator
 
-[中文](./README.md) · [Greasy Fork](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) · v0.5.1
+**Watch Bilibili from abroad. When a server slows down, playback moves to a faster one.**
 
-Watching Bilibili from outside mainland China, popular videos are usually fine. Everything else tends to stutter — smooth one moment, buffering the next.
+[![Greasy Fork version](https://img.shields.io/greasyfork/v/582026?label=Greasy%20Fork)](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) [![Installs](https://img.shields.io/greasyfork/dt/582026?label=installs)](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) [![Stars](https://img.shields.io/github/stars/realzza/bilibili-accelerator?style=flat&label=stars)](https://github.com/realzza/bilibili-accelerator/stargazers) [![MIT](https://img.shields.io/github/license/realzza/bilibili-accelerator)](./LICENSE)
 
-This userscript is meant to smooth that out. It watches playback in the browser, adjusts automatically when a connection is clearly unstable, and shows your live download speed in a panel. When playback is fine, it stays out of the way.
+[Install](#install) · [FAQ](#faq) · [中文](./README.md)
 
-| ☀️ Light | 🌙 Dark |
-| :---: | :---: |
-| <img src="docs/assets/panel-light.jpg" alt="Bilibili Accelerator light panel" width="360"> | <img src="docs/assets/panel-dark.jpg" alt="Bilibili Accelerator dark panel" width="360"> |
+Outside mainland China, popular Bilibili videos play well and the rest keep buffering. Overseas servers only hold what many people watch; anything else has to be fetched from China first. Within the same minute, one overseas server delivered a popular 4K video at 94 Mbps and a new upload at 4–8 Mbps.
+
+Bilibili Accelerator measures how fast the player is actually downloading. If the current server can't keep up, it compares others and moves the video to one that is clearly faster, without reloading the page.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-en-dark.png">
+    <img src="docs/assets/panel-en-light.png" alt="The panel, showing smooth playback, a switch to a mainland server and the live download speed" width="340">
+  </picture>
+  <br><sub>The control panel, with demo speeds</sub>
+</p>
+
+## Why use it
+
+- **Judges each video separately.** The same server can be ten times faster on one video than on another, so there is no fixed ranking.
+- **Stays out of the way.** While the original server is fast enough, no extra tests run and nothing is switched.
+- **Doesn't flap.** Another server has to be at least 1.5× faster to take over.
+- **Avoids P2P nodes.** A video assigned to a PCDN node uses the regular CDN address Bilibili supplies with it.
+- **Works in Safari**, as well as Chrome, Edge and Firefox.
+- **Collects nothing.** No analytics, no reporting, and the code is open under the MIT license.
+
+## Measured results
+
+| | Before the switch | After |
+| --- | --- | --- |
+| Download speed | 1–2 Mbps | 16–47 Mbps |
+| Buffered ahead | 4–9 s | 70 s, reached in 8–24 s |
+
+<sub>Tested from the US West Coast in September 2026 in Chromium, signed in, with one run on each of two rarely watched videos. Neither stalled after it started. The original server was deliberately set to a slow one to trigger the switch. Results vary by region and ISP; the full record is in [docs/vod-routing.md](docs/vod-routing.md#validation-so-far).</sub>
 
 ## Install
 
-On Chrome, Edge, or Firefox, install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) first, then grab the script from any of these:
+1. Get a script manager: [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) for Chrome, Edge and Firefox, or [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887) for Safari.
+2. Give it permission to run.
+   - Chrome and Edge: on the extensions page, open the script manager's **Details** and turn on **Allow user scripts**. If the option is missing, turn on **Developer mode** or update the browser.
+   - Safari: enable Userscripts in Safari Settings and allow it on `bilibili.com`.
+3. **[Install the script from Greasy Fork](https://greasyfork.org/en/scripts/582026-bilibili-accelerator)**. It updates automatically. If Greasy Fork is unreachable, use the [GitHub copy](https://raw.githubusercontent.com/realzza/bilibili-accelerator/main/dist/bilibili-accelerator.user.js).
+4. Reload any open Bilibili tabs. A ⚡ in the lower-right corner means the script is running.
 
-- [Greasy Fork](https://greasyfork.org/en/scripts/582026-bilibili-accelerator) — recommended, auto-updates
-- [Direct `.user.js`](https://update.greasyfork.org/scripts/582026/Bilibili%20Accelerator.user.js)
-- [GitHub Raw fallback](https://raw.githubusercontent.com/realzza/bilibili-accelerator/main/dist/bilibili-accelerator.user.js)
-- [GitHub Releases](https://github.com/realzza/bilibili-accelerator/releases/latest)
+Chrome and Edge can also run it without a script manager: download this repository, turn on **Developer mode** on the extensions page, and load the `dist/extension` folder.
 
-Reload any Bilibili tab you already had open. The ⚡ badge in the lower-right corner means it's running.
+## Usage
 
-### Safari
+It works as installed. Click ⚡ to see the current server and download speed. These options are there if you need them:
 
-Safari has no Tampermonkey, so use the [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887) extension:
+| Option | What it does |
+| --- | --- |
+| Test other servers | Appears when a video stalls or its server is too slow, and compares servers right away |
+| Server | Picks by measurement by default; can be fixed to one server |
+| Stop bandwidth sharing | Keeps the page from using your upload bandwidth for P2P. Off by default; takes effect after a reload |
 
-1. Install Userscripts from the App Store.
-2. Enable it in Safari Settings and allow access to `bilibili.com`.
-3. Install the script from Greasy Fork or the GitHub Raw URL above.
-4. Reload any open Bilibili tabs.
+In web fullscreen the ⚡ hides itself. Move the pointer to the lower-right corner to bring it back.
 
-### Unpacked extension (Chrome / Edge)
+## FAQ
 
-If you'd rather not use a script manager, the repo also builds a Manifest V3 extension:
+**There is no ⚡ on the page**
 
-```sh
-npm run build
-```
+Reload it, then check the permission in step 2 of the installation.
 
-Open `chrome://extensions`, turn on Developer mode, and load `dist/extension`.
+**Videos still stall**
 
-## Panel and settings
+Open **Advanced settings**, click **Copy report**, and post it to [Issues](https://github.com/realzza/bilibili-accelerator/issues) with the video URL and your region. The report contains no signed media addresses.
 
-- The top of the panel shows current status; below it is a live download-speed graph. When speed data isn't available, it falls back to how many seconds are buffered ahead.
-- Appearance follows the system theme. Once you pick the sun or moon in the header, that choice sticks.
-- Advanced settings has seven accents: Bilibili Blue, Teal, Emerald, Violet, Pink, Sunset, and Graphite.
-- The status line names the server in use: the native server (the one Bilibili assigned to this video) or the one it switched to. The live rate appears only in the download-speed card below it.
-- If the video has stalled or the server is short, **Test other servers** compares a few servers right away and switches only to one that is clearly faster. It saves nothing and doesn't reload the page.
-- The bandwidth guard is off by default. Turning it on limits the page's use of your upload bandwidth; reload the page afterwards.
-- In web fullscreen the ⚡ badge fades out. Move the pointer to the lower-right corner to bring it back.
+**Does it work in the mobile or TV apps?**
+
+No, only in Bilibili's browser player. [docs/router-proxy.md](docs/router-proxy.md) covers the limits of rewriting servers on a router.
+
+**What can't it fix?**
+
+Regional licensing, a damaged source file, or a fault in your own network.
 
 ## Releases
 
-Full notes live in [Releases](https://github.com/realzza/bilibili-accelerator/releases).
+**v0.5.2**: server switching now works on Bilibili's international pages and after changing episodes, and cached data no longer counts toward the peak download speed.
 
-| Version | What changed |
+<details>
+<summary>Earlier versions</summary>
+
+| Version | Main change |
 | --- | --- |
-| v0.5.1 | The panel now moves with playback. While a video plays smoothly, the status dot sends out rings, a highlight runs along the speed curve and the curve's endpoint pulses. A server test shows an arc circling the dot, and buffering shows a ring closing in on it; Slow network, Ready and Off stay still. The ⚡ badge never loops: the bolt flickers once on hover, the badge shrinks while pressed, and when the video moves to another server the bolt flickers and one ring leaves the badge. Its rim is now the same width and brightness all the way round. With the panel open the speed curve is redrawn every frame, so it advances continuously between the one-second samples and the readout counts to each new value. The endpoint dot is no longer cut off by the edge of the chart. Nothing animates while the panel is closed, the tab is in the background, or the system asks for reduced motion. Server selection is unchanged |
-| [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | Servers are chosen by measurement: each video starts on its native server and moves to a clearly faster one when that falls short; the page-load probe, six-hour ranking and step-by-step rotation are gone; **Test other servers** replaces **Still buffering? Boost harder** |
-| [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | Fixed server is now a dropdown with a Custom… option, and no longer offers Akamai |
-| [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | Fixes background playback stalls; candidate servers span both tiers and are ranked by measured throughput; the ⚡ badge auto-hides on live pages |
-| [v0.3.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.3.0) | Light/dark panel and seven accent themes; header theme and language share one sliding control. Core behavior untouched |
-| [v0.2.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.3) | Stability fixes for live playback, more accurate probing, and stall recovery that keeps retrying |
-| [v0.2.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.2) | Speed measured over the time data is actually flowing, so a full buffer no longer reads as 0 Mbps |
-| [v0.2.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.1) | Live download-speed graph in the panel, with a buffer-health fallback |
-| [v0.2.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.0) | Big one: automatic connection tuning, stall recovery, EN/中 panel, optional bandwidth guard |
-| [v0.1.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.3) | Lightning-only badge, auto-hide in web fullscreen, stops covering the fullscreen button |
-| [v0.1.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.2) | Rebuilt the floating control and settings panel |
-| [v0.1.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.1) | First installable userscript release |
+| [v0.5.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.1) | Status animations for the panel and the ⚡ badge |
+| [v0.5.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.5.0) | Servers chosen per video by measured speed, replacing the cached ranking and rotation |
+| [v0.4.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.1) | Fixed server became a dropdown with a custom address |
+| [v0.4.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.4.0) | Fixed stalls in background playback; candidates cover mainland and overseas servers |
+| [v0.3.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.3.0) | Light and dark panel with seven accent colors |
+| [v0.2.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.3) | Steadier live playback; stall recovery keeps retrying |
+| [v0.2.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.2) | Speed counted only while data is moving |
+| [v0.2.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.1) | Live download-speed graph |
+| [v0.2.0](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.2.0) | Automatic server selection, stall recovery, English and Chinese panel |
+| [v0.1.3](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.3) | Badge hides in web fullscreen |
+| [v0.1.2](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.2) | Rebuilt badge and settings panel |
+| [v0.1.1](https://github.com/realzza/bilibili-accelerator/releases/tag/v0.1.1) | First userscript release |
 
-## Troubleshooting
+</details>
 
-Check for the ⚡ badge first. Tabs that were open during install or an update have to be reloaded.
+## Contributing
 
-No ⚡ on Chrome or Edge, and Tampermonkey says "script hasn't run yet" or asks you to allow user scripts? That's a newer-Tampermonkey (Manifest V3) rule — the browser makes you allow script injection once before any userscript can run, and it has nothing to do with this script. Flip it on:
+<a href="https://github.com/realzza/bilibili-accelerator/graphs/contributors"><img src="https://contrib.rocks/image?repo=realzza/bilibili-accelerator&anon=1" alt="Contributor avatars"></a>
 
-- **Chrome**: go to `chrome://extensions`, open Tampermonkey's **Details**, and turn on **Allow user scripts**. Older builds don't have that toggle — turn on **Developer mode** (top right) instead.
-- **Edge**: go to `edge://extensions/`, turn on **Developer mode** (bottom left), then open Tampermonkey's **Details** and turn on **Allow user scripts**. If the toggle isn't there, your Edge is too old — update it.
-
-If it still stalls, open Advanced settings, hit **Copy report**, and file an [issue](https://github.com/realzza/bilibili-accelerator/issues) with the video URL, your region, and what you saw. The report contains only what's needed to diagnose the problem — no signed media addresses or query tokens.
-
-## Limits
-
-- Browser player only. Apple TV and the native mobile apps are out of scope.
-- Network conditions vary by region and ISP. This helps in some situations, but it can't fix regional licensing, a broken source file, or your local network.
-- For why router-level proxying mostly doesn't help (and the certificate pinning problem on native apps), see [docs/router-proxy.md](docs/router-proxy.md).
-
-## Development
-
-```sh
-npm test
-npm run build
-```
-
-`npm test` runs the unit tests and needs nothing installed. A second set of tests loads the built userscript into a local stand-in for a video page and runs it in Chromium and WebKit, without touching Bilibili:
+Thanks to everyone above. Bug reports are welcome in [Issues](https://github.com/realzza/bilibili-accelerator/issues), and so are [pull requests](https://github.com/realzza/bilibili-accelerator/pulls). To work on it locally:
 
 ```sh
 npm install
 npx playwright install chromium webkit
-npm run test:browser
+npm test              # unit tests; these need no install
+npm run test:browser  # runs on a local mock page, never on Bilibili
+npm run build         # writes dist/
 ```
 
-Build outputs:
-
-```text
-dist/bilibili-accelerator.user.js
-dist/extension/
-```
-
-The version lives in `package.json` and nowhere else; the build stamps it into the userscript header and the extension manifest. `dist/` is committed, and CI checks it against `src/`, so rebuild before you commit.
+`dist/` is committed with the source, and CI checks that the two match. Change the version only in `package.json`. The design behind server selection is in [docs/vod-routing.md](docs/vod-routing.md).
 
 ## License
 
