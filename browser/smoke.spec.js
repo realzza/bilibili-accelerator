@@ -128,6 +128,26 @@ test("the panel follows the system theme until one is picked, and keeps the pick
   await expect(word).toHaveCSS("color", LIGHT_INK);
 });
 
+// On some loads the player fetches its fragments, which the script doesn't
+// measure, and only reads a few KB of init segments by XHR.
+test("a player that downloads by fetch gets a chart of its buffer, not a speed of zero", async ({ page }) => {
+  await badge(page).click();
+  await page.evaluate(() => {
+    const video = document.querySelector("video");
+    const started = performance.now();
+    const at = () => (performance.now() - started) / 1000;
+    Object.defineProperties(video, {
+      paused: { get: () => false },
+      readyState: { get: () => 4 },
+      currentTime: { get: at },
+      buffered: { get: () => ({ length: 1, start: () => 0, end: () => at() + 25 }) }
+    });
+  });
+  await expect(page.locator("#ba-spd-unit")).toHaveText("s", { timeout: 12000 });
+  await expect(page.locator("#ba-spd-now")).toHaveText("25");
+  await expect(page.locator("#ba-spd-canvas")).toBeVisible();
+});
+
 test("opening Advanced folds the chart away and leaves its button under the pointer", async ({ page }) => {
   await badge(page).click();
   await page.evaluate(async () => {

@@ -490,6 +490,7 @@
       return last;
     }
     if (last.cid === cid && last.host === host) {
+      last.left = false;
       return last;
     }
     last.left = last.cid === cid;

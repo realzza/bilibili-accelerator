@@ -490,6 +490,7 @@
       return last;
     }
     if (last.cid === cid && last.host === host) {
+      last.left = false;
       return last;
     }
     last.left = last.cid === cid;
@@ -3036,6 +3037,7 @@
   const SPEED_SAMPLES = 60;       // ~60s of history at 1s resolution
   const SPEED_TICK_MS = 1000;
   const SPEED_WINDOW_MS = 3000;   // trailing window for active-throughput math
+  const FRAGMENT_BYTES = 16 * 1024; // smaller than any fragment, larger than any init segment
   const speed = {
     mode: "speed",                // "speed" (Mbps) | "buffer" (seconds ahead)
     mbpsSeries: [],
@@ -3078,7 +3080,12 @@
     if (!(bytes > 0)) {
       return;
     }
-    speed.sawBytes = true;
+    // On some page loads the player fetches its fragments and only reads the
+    // init and index segments, a few KB each, by XHR. Those don't make the
+    // chart useful, so they don't count as having seen the download.
+    if (bytes >= FRAGMENT_BYTES) {
+      speed.sawBytes = true;
+    }
     // Cache reads are not the network. Counting one would put the peak in the
     // thousands of Mbps, so only their "bytes seen" flag matters.
     if (core.isLinkTransfer(bytes, end - start)) {
@@ -3090,6 +3097,14 @@
     if (!speedTimer && typeof setInterval === "function") {
       speedTimer = setInterval(tickSpeed, SPEED_TICK_MS);
     }
+  }
+
+  // The run the next sample belongs to. Asking also settles the last one, so a
+  // switch shows on the chart at once and not with the next sample.
+  function currentRun() {
+    const session = engine.current;
+    return core.serverRun(speed.runs[speed.runs.length - 1],
+      session ? session.cid : null, session ? session.active || session.lastHost : null);
   }
 
   function tickSpeed() {
@@ -3160,21 +3175,17 @@
       speed.bufSeries.shift();
     }
 
-    const session = engine.current;
-    speed.runs.push(core.serverRun(speed.runs[speed.runs.length - 1],
-      session ? session.cid : null, session ? session.active || session.lastHost : null));
+    speed.runs.push(currentRun());
     if (speed.runs.length > SPEED_SAMPLES + 1) {
       speed.runs.shift();
     }
 
-    // If playback is clearly advancing but the CDN never exposes byte sizes
-    // (opaque cross-origin), fall back to visualizing buffer health instead.
+    // If playback is clearly advancing but no fragment goes through an XHR,
+    // chart how far ahead the video is buffered instead.
     if (playing) {
       speed.activeTicks += 1;
     }
-    if (speed.mode === "speed" && !speed.sawBytes && speed.activeTicks >= 6) {
-      speed.mode = "buffer";
-    }
+    speed.mode = !speed.sawBytes && speed.activeTicks >= 6 ? "buffer" : "speed";
 
     if (panelIsOpen()) {
       syncMotion();
@@ -3222,6 +3233,7 @@
       motion.testingSince = nowMs();
     }
     motion.status = status;
+    currentRun();
     const run = panelIsOpen() && chartIsShown() && !document.hidden &&
       typeof root.requestAnimationFrame === "function" && !prefersReducedMotion();
     motion.live = run && speed.playing && status.key === "smooth";
@@ -3464,7 +3476,7 @@
       if (!run || x1 <= x0) {
         continue;
       }
-      stretch(x0, x1, i === n - 1 ? color : run.left ? speedPaint.slow : speedPaint.fast);
+      stretch(x0, x1, run.left ? speedPaint.slow : i === n - 1 ? color : speedPaint.fast);
       if (run.left && run.host) {
         const name = hostLabel(run.host);
         const x = Math.max(16, x0 + 8);
