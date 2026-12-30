@@ -1325,6 +1325,9 @@
   const LIFTED_CLASS = "ba-lifted";
   const REVEAL_HOTZONE = 150;
   const REVEAL_TIMEOUT = 2600;
+  // How long the badge shows after a page opens. It is how people tell that
+  // the script is installed, so it can't start out hidden.
+  const INTRO_TIMEOUT = 6000;
   const STALL_GRACE_MS = 2500;
   const ENGINE_TICK_MS = 500;
   // After a synthetic timeout the player retries the same range at once. If
@@ -1344,6 +1347,10 @@
 
   let immersive = false;
   let revealTimer = null;
+  let revealUntil = 0;
+  let introPending = false;
+  let badgeHovered = false;
+  let shownStatus = "";
   let playerObserver = null;
   let observedContainer = null;
   let watchedVideo = null;
@@ -2810,6 +2817,9 @@
       }
       return;
     }
+    if (introPending) {
+      introduceBadge();
+    }
     if (engine.hiddenSince !== null) {
       engine.hiddenSpans.push([engine.hiddenSince, now]);
       if (engine.hiddenSpans.length > 20) {
@@ -3415,8 +3425,13 @@
   function zapBadge() {
     const host = document.getElementById(BUTTON_ID);
     const badge = host && host.shadowRoot && host.shadowRoot.querySelector(".ba-toggle");
-    if (!badge || !badge.classList || document.hidden || prefersReducedMotion() ||
-        host.classList.contains(IMMERSED_CLASS)) {
+    if (!badge || !badge.classList || document.hidden) {
+      return;
+    }
+    if (!immersive) {
+      revealBadge();
+    }
+    if (prefersReducedMotion() || host.classList.contains(IMMERSED_CLASS)) {
       return;
     }
     // Dropping the class and reading layout restarts a zap still in flight.
@@ -3425,16 +3440,47 @@
     badge.classList.add("ba-zap");
   }
 
-  function revealBadge() {
+  // The badge keeps out of the way: it shows when a page opens, fades, and
+  // comes back when the pointer nears its corner, when the video moves to
+  // another server, and when playback runs into trouble. While the player
+  // fills the window only the pointer brings it back.
+  function revealBadge(ms) {
     setBadgeHidden(false);
+    revealUntil = Math.max(revealUntil, nowMs() + (ms || REVEAL_TIMEOUT));
     if (revealTimer) {
       clearTimeout(revealTimer);
     }
-    revealTimer = setTimeout(function () {
-      if (immersive && !panelIsOpen()) {
-        setBadgeHidden(true);
-      }
-    }, REVEAL_TIMEOUT);
+    revealTimer = setTimeout(settleBadge, revealUntil - nowMs());
+  }
+
+  function settleBadge() {
+    revealTimer = null;
+    // Closing the panel and leaving the badge each start the wait again.
+    if (panelIsOpen() || badgeHovered) {
+      return;
+    }
+    if (!immersive && (shownStatus === "testing" || shownStatus === "buffering")) {
+      revealTimer = setTimeout(settleBadge, REVEAL_TIMEOUT);
+      return;
+    }
+    setBadgeHidden(true);
+  }
+
+  // A page opened in a background tab shows the badge once it is looked at.
+  function introduceBadge() {
+    introPending = !!document.hidden;
+    if (!introPending) {
+      revealBadge(INTRO_TIMEOUT);
+    }
+  }
+
+  function noticeStatus(key) {
+    const changed = key !== shownStatus;
+    shownStatus = key;
+    if (changed && !immersive && !document.hidden &&
+        (key === "testing" || key === "buffering" || key === "slow")) {
+      revealBadge();
+    }
   }
 
   function setImmersive(next) {
@@ -3442,22 +3488,22 @@
       return;
     }
     immersive = next;
+    if (!immersive || panelIsOpen()) {
+      return;
+    }
     if (revealTimer) {
       clearTimeout(revealTimer);
       revealTimer = null;
     }
-    setBadgeHidden(immersive && !panelIsOpen());
+    revealUntil = 0;
+    introPending = false;
+    badgeHovered = false;
+    setBadgeHidden(true);
   }
 
   // Live rooms run a different player: no .bpx-player-container, no data-screen,
   // nothing detectScreenMode() can read (checked against a real room — a live
-  // page has zero bpx-* elements). Without this the badge sits permanently over
-  // the chat column.
-  //
-  // Kept separate from detectScreenMode() on purpose. That function answers
-  // "what screen mode is the player in", and answering "web" for a live page
-  // would also satisfy the setLifted() test below, nudging the badge to
-  // bottom:84px on every live page as a side effect.
+  // page has zero bpx-* elements).
   function isLivePage() {
     const host = root.location && typeof root.location.hostname === "string"
       ? root.location.hostname.toLowerCase()
@@ -3489,7 +3535,7 @@
   function refreshImmersive() {
     const mode = detectScreenMode();
     setLifted(mode === "web" || mode === "full" || mode === "wide");
-    setImmersive(mode === "web" || mode === "full" || isLivePage());
+    setImmersive(mode === "web" || mode === "full");
   }
 
   function ensurePlayerObserver() {
@@ -3510,9 +3556,6 @@
   }
 
   function handlePointerMove(event) {
-    if (!immersive) {
-      return;
-    }
     const nearRight = (root.innerWidth - event.clientX) < REVEAL_HOTZONE;
     const nearBottom = (root.innerHeight - event.clientY) < REVEAL_HOTZONE;
     if (nearRight && nearBottom) {
@@ -3540,7 +3583,8 @@
         smooth: ["Playing smoothly", ""],
         testing: ["Testing other servers…", ""],
         buffering: ["Buffering", ""],
-        slow: ["Slow network", ""]
+        slow: ["Slow network", ""],
+        livePage: ["Live stream", "Live streams aren't accelerated yet"]
       },
       notes: {
         native: function (server) { return "Native server · " + server; },
@@ -3596,7 +3640,8 @@
         smooth: ["播放流畅", ""],
         testing: ["正在测试其他线路…", ""],
         buffering: ["缓冲中", ""],
-        slow: ["网络较慢", ""]
+        slow: ["网络较慢", ""],
+        livePage: ["直播", "直播暂不加速"]
       },
       notes: {
         native: function (server) { return "原生线路 · " + server; },
@@ -3659,14 +3704,18 @@
     return host && host.shadowRoot;
   }
 
-  // What the panel reports, from what the engine measured and did. Live pages
-  // and pages without a video keep the simple states.
+  // What the panel reports, from what the engine measured and did. Pages
+  // without a video keep the simple states, and a live page says that the
+  // engine doesn't cover it.
   function computeStatus() {
     if (!config.enabled) {
       return { key: "off", legacy: true };
     }
+    if (isLivePage()) {
+      return { key: "livePage", legacy: true };
+    }
     const session = engine.current;
-    if (!session || isLivePage()) {
+    if (!session) {
       return { key: state.status === "smooth" ? "smooth" : "idle", legacy: true };
     }
     const host = session.active || session.lastHost;
@@ -3953,6 +4002,7 @@
     const master = shadow.getElementById("ba-master");
 
     syncMotion(info);
+    noticeStatus(info.key);
     if (word) {
       word.textContent = words[0];
     }
@@ -4111,7 +4161,15 @@
     toggle.title = "Bilibili Accelerator";
     toggle.setAttribute("aria-label", "Bilibili Accelerator");
     toggle.innerHTML = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M13 2 4 14h7l-1 8 10-13h-7l1-7Z\"/></svg>";
-    toggle.addEventListener("mouseenter", function () { if (immersive) { revealBadge(); } });
+    toggle.addEventListener("mouseenter", function () {
+      badgeHovered = true;
+      revealBadge();
+    });
+    toggle.addEventListener("mouseleave", function () {
+      badgeHovered = false;
+      revealBadge();
+    });
+    toggle.addEventListener("focus", function () { revealBadge(); });
     toggle.addEventListener("animationend", function (event) {
       if (event.animationName === "ba-burst") {
         toggle.classList.remove("ba-zap");
@@ -4425,9 +4483,7 @@
         return;
       }
       panel.classList.remove("open");
-      if (immersive) {
-        revealBadge();
-      }
+      revealBadge();
     }
 
     toggle.addEventListener("click", function () {
@@ -4437,18 +4493,7 @@
         drawSpeed();
         updateSpeedReadouts();
       }
-      if (!immersive) {
-        return;
-      }
-      if (panel.classList.contains("open")) {
-        if (revealTimer) {
-          clearTimeout(revealTimer);
-          revealTimer = null;
-        }
-        setBadgeHidden(false);
-      } else {
-        revealBadge();
-      }
+      revealBadge();
     });
 
     document.addEventListener("click", function (event) {
@@ -4514,6 +4559,7 @@
 
   function bootstrapUi() {
     installUi();
+    introduceBadge();
     installImmersiveWatch();
     installSpeedMeter();
   }

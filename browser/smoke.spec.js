@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const pkg = require("../package.json");
 const {
-  test, expect, COSOV, AKAM, PCDN, PCDN_VIDEO, ISSUED_VIDEO, EPISODE_ISSUED_VIDEO, NEXT_PLAYURL,
+  test, expect, LIVE_URL, COSOV, AKAM, PCDN, PCDN_VIDEO, ISSUED_VIDEO, EPISODE_ISSUED_VIDEO, NEXT_PLAYURL,
   NEXT_ISSUED_VIDEO, SEGMENT_BYTES
 } = require("./site");
 
@@ -125,6 +125,62 @@ test("the panel follows the system theme until one is picked, and keeps the pick
   await badge(page).click();
   await expect(word).toHaveText("播放流畅");
   await expect(word).toHaveCSS("color", LIGHT_INK);
+});
+
+// ---- the badge keeps out of the way ----------------------------------------
+
+const FADED = /ba-immersed/;
+const badgeHost = (page) => page.locator("#bili-accelerator-button");
+
+test("the badge fades after a few seconds and the pointer brings it back", async ({ page }) => {
+  await expect(badgeHost(page)).not.toHaveClass(FADED);
+  await expect(badgeHost(page)).toHaveClass(FADED, { timeout: 10000 });
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(width / 2, height / 2);
+  await expect(badgeHost(page)).toHaveClass(FADED);
+  // Resting on the badge keeps it there past the usual wait.
+  await page.mouse.move(width - 60, height - 60);
+  await page.mouse.move(width - 38, height - 38);
+  await page.waitForTimeout(3500);
+  await expect(badgeHost(page)).not.toHaveClass(FADED);
+  await badge(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.mouse.move(width / 2, 20);
+  await page.waitForTimeout(3500);
+  await expect(badgeHost(page)).not.toHaveClass(FADED);
+  await page.locator("body").click({ position: { x: 20, y: 20 } });
+  await expect(badgeHost(page)).toHaveClass(FADED, { timeout: 5000 });
+});
+
+test("a stall brings the badge back, except while the player fills the window", async ({ page }) => {
+  const stall = () => page.evaluate(() => {
+    const video = document.querySelector("video");
+    Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+    video.dispatchEvent(new Event("waiting"));
+  });
+  await page.evaluate(async () => {
+    const info = await window.fixture.fetchPlayurl();
+    await window.fixture.loadSegment(info.data.dash.video[0].baseUrl);
+  });
+  await expect(badgeHost(page)).toHaveClass(FADED, { timeout: 10000 });
+  await stall();
+  await expect(badgeHost(page)).not.toHaveClass(FADED, { timeout: 5000 });
+  await expect(page.locator("#ba-word")).toHaveText("Buffering");
+
+  await page.evaluate(() => {
+    document.querySelector("video").dispatchEvent(new Event("playing"));
+    document.querySelector(".bpx-player-container").setAttribute("data-screen", "web");
+  });
+  await expect(badgeHost(page)).toHaveClass(FADED);
+  await stall();
+  await expect(page.locator("#ba-word")).toHaveText("Buffering");
+  await expect(badgeHost(page)).toHaveClass(FADED);
+});
+
+test("the panel says that live streams aren't accelerated", async ({ page }) => {
+  await page.goto(LIVE_URL);
+  await badge(page).click();
+  await expect(page.locator("#ba-note")).toHaveText("Live streams aren't accelerated yet");
 });
 
 // ---- one line per note ------------------------------------------------------

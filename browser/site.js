@@ -10,6 +10,7 @@ const { test: base, expect } = require("@playwright/test");
 
 const USERSCRIPT = path.join(__dirname, "../dist/bilibili-accelerator.user.js");
 const PAGE_URL = "https://www.bilibili.com/video/BV1xx411c7mD/";
+const LIVE_URL = "https://live.bilibili.com/123";
 // The part of the video the page opens on, and its next part, which a viewer
 // moves to without a page load. Nothing inline covers the second one: its
 // playurl is only ever the one the player fetches.
@@ -109,7 +110,7 @@ function answer(route, site) {
   const url = new URL(request.url());
   const cors = { "access-control-allow-origin": "*" };
 
-  if (request.url() === PAGE_URL) {
+  if (request.url() === PAGE_URL || request.url() === LIVE_URL) {
     return route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml() });
   }
   const cid = [CID, NEXT_CID].find((id) => request.url() === playurlFor(id));
@@ -179,6 +180,6 @@ const test = base.extend({
 });
 
 module.exports = {
-  test, expect, COSOV, AKAM, PCDN, PCDN_VIDEO, ISSUED_VIDEO, EPISODE_ISSUED_VIDEO, NEXT_PLAYURL,
+  test, expect, LIVE_URL, COSOV, AKAM, PCDN, PCDN_VIDEO, ISSUED_VIDEO, EPISODE_ISSUED_VIDEO, NEXT_PLAYURL,
   NEXT_ISSUED_VIDEO, SEGMENT_BYTES
 };
