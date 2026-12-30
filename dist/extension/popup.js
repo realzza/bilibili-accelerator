@@ -22,7 +22,8 @@
     }
   };
 
-  let lang = "en";
+  // The browser's language until one is picked, as in the panel.
+  let lang = /^zh\b/i.test(navigator.language || "") ? "zh" : "en";
 
   function applyLang() {
     const s = STRINGS[lang] || STRINGS.en;
@@ -55,7 +56,9 @@
 
   getConfig(function (config) {
     enabled.checked = config.enabled !== false;
-    lang = config.lang === "zh" ? "zh" : "en";
+    if (config.lang === "zh" || config.lang === "en") {
+      lang = config.lang;
+    }
     applyLang();
   });
 

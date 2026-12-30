@@ -20,16 +20,18 @@
     }
     .row .t { display: grid; gap: 2px; }
     .row .title { font-size: 13px; font-weight: 700; }
-    .row .note { font-size: 11px; color: #6b7785; }
+    .row .note { font-size: 11px; color: #5c6874; }
     .switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; }
     .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
     .slider { position: absolute; inset: 0; border-radius: 999px; background: #c9d3dd; cursor: pointer; transition: background .16s; }
     .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 2px; top: 2px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.22); transition: transform .16s; }
     .switch input:checked + .slider { background: #00aeec; }
     .switch input:checked + .slider:before { transform: translateX(18px); }
-    .hint { font-size: 11px; color: #6b7785; line-height: 1.5; margin: 12px 2px 0; }
+    .switch input:focus-visible + .slider, button:focus-visible { outline: 2px solid #0091cc; outline-offset: 2px; }
+    .lang-btn:focus-visible { outline-offset: -3px; }
+    .hint { font-size: 11px; color: #5c6874; line-height: 1.5; margin: 12px 2px 0; }
     .lang { margin-left: auto; display: inline-flex; border: 1px solid #d5dde5; border-radius: 8px; overflow: hidden; }
-    .lang-btn { border: none; background: #fff; color: #6b7785; font-size: 11px; font-weight: 700; padding: 4px 10px; cursor: pointer; }
+    .lang-btn { border: none; background: #fff; color: #5c6874; font-size: 11px; font-weight: 700; padding: 4px 10px; cursor: pointer; }
     .lang-btn + .lang-btn { border-left: 1px solid #e5eaf0; }
     .lang-btn.active { background: #00aeec; color: #fff; }
     @media (prefers-color-scheme: dark) {

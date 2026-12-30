@@ -127,6 +127,54 @@ test("the panel follows the system theme until one is picked, and keeps the pick
   await expect(word).toHaveCSS("color", LIGHT_INK);
 });
 
+test("the keyboard reaches the badge, and the panel only while it is open", async ({ page, browserName }) => {
+  // Safari's Tab skips buttons unless it is told not to; Option-Tab doesn't.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  const focused = () => page.evaluate(() => {
+    const active = document.getElementById("bili-accelerator-button").shadowRoot.activeElement;
+    return active && { cls: active.className, ring: getComputedStyle(active).outlineStyle };
+  });
+  const tabToBadge = async () => {
+    for (let i = 0; i < 12; i += 1) {
+      await page.keyboard.press(tab);
+      const now = await focused();
+      if (now) {
+        return now;
+      }
+    }
+    return null;
+  };
+  // The closed panel comes before the badge in the page, so Tab would land in
+  // it first if it could be reached.
+  expect(await tabToBadge()).toEqual({ cls: "ba-toggle", ring: "solid" });
+  await page.waitForTimeout(6500);
+  await expect(page.locator("#bili-accelerator-button")).not.toHaveClass(/ba-immersed/);
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toBeVisible();
+  await expect(badge(page)).toHaveAttribute("aria-expanded", "true");
+});
+
+test("the badge shows whether the script is accelerating", async ({ page }) => {
+  await expect(badge(page)).not.toHaveClass(/ba-off/);
+  await page.evaluate(() => window.BiliAccelerator.setConfig({ enabled: false }));
+  await expect(badge(page)).toHaveClass(/ba-off/);
+  await page.evaluate(() => window.BiliAccelerator.setConfig({ enabled: true }));
+  await expect(badge(page)).not.toHaveClass(/ba-off/);
+});
+
+test.describe("in a Chinese browser", () => {
+  test.use({ locale: "zh-CN" });
+
+  test("the panel starts in Chinese and keeps a language that was picked", async ({ page }) => {
+    await badge(page).click();
+    await expect(page.locator("#ba-word")).toHaveText("播放流畅");
+    await page.getByRole("button", { name: "EN", exact: true }).click();
+    await page.reload();
+    await badge(page).click();
+    await expect(page.locator("#ba-word")).toHaveText("Playing smoothly");
+  });
+});
+
 // ---- the badge keeps out of the way ----------------------------------------
 
 const FADED = /ba-immersed/;
