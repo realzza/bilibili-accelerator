@@ -57,13 +57,13 @@ It works as installed. Click ⚡ to see the current server and download speed. T
 | Server | Picks by measurement by default; can be fixed to one server |
 | Stop bandwidth sharing | Keeps the page from using your upload bandwidth for P2P. Off by default; takes effect after a reload |
 
-In web fullscreen the ⚡ hides itself. Move the pointer to the lower-right corner to bring it back.
+The ⚡ shows for a few seconds when a page opens, then fades. It returns when the video changes servers or stalls, or when you move the pointer to the lower-right corner. In web fullscreen only the pointer brings it back.
 
 ## FAQ
 
 **There is no ⚡ on the page**
 
-Reload it, then check the permission in step 2 of the installation.
+It fades when nothing needs attention, so move the pointer to the lower-right corner first. If it still doesn't appear, reload the page and check the permission in step 2 of the installation.
 
 **Videos still stall**
 

@@ -11,7 +11,7 @@
 
 ### 使用
 
-安装后刷新已打开的 B 站页面，右下角出现 ⚡ 即已生效，无需设置。点击 ⚡ 可查看当前线路和下载速度。
+安装后刷新已打开的 B 站页面，右下角出现 ⚡ 即已生效，无需设置。⚡ 几秒后淡出，将指针移到右下角即可重新显示，点击可查看当前线路和下载速度。
 
 没有出现 ⚡ 时，请检查权限。Chrome、Edge：在扩展管理页打开脚本管理器的「详细信息」，开启「允许用户脚本」。Safari：允许 Userscripts 访问 `bilibili.com`。
 
@@ -27,6 +27,6 @@ Outside mainland China, popular Bilibili videos play well and the rest keep buff
 
 This script measures how fast the player is actually downloading. If the current server can't keep up, it compares others and moves the video to one that is at least 1.5× faster, without reloading the page. While the original server is fast enough, nothing changes. It works in Safari, Chrome, Edge and Firefox, and collects no data.
 
-Reload any open Bilibili tabs after installing. A ⚡ in the lower-right corner means the script is running. If it is missing in Chrome or Edge, open the script manager's **Details** on the extensions page and turn on **Allow user scripts**.
+Reload any open Bilibili tabs after installing. A ⚡ in the lower-right corner means the script is running. It fades after a few seconds; move the pointer to that corner to bring it back. If it is missing in Chrome or Edge, open the script manager's **Details** on the extensions page and turn on **Allow user scripts**.
 
 Measured results and FAQ: [GitHub](https://github.com/realzza/bilibili-accelerator/blob/main/README.en.md)

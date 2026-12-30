@@ -730,6 +730,14 @@
   const LOST_RACE_REST_MS = 60000;
 
   const HISTORY_HALF_LIFE_MS = 3 * 24 * 60 * 60 * 1000;
+  // Host speed follows the hour in China: the same overseas edge moved one
+  // file at 1.1 Mbps at 18:40 Beijing and 10-19 Mbps at 03:50. History also
+  // keeps a record per Beijing time band. A band sees about a third of the
+  // samples, so it decays more slowly, and until it holds a few samples it is
+  // blended with the all-hours record, which counts as BAND_PRIOR samples.
+  const BAND_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+  const BAND_PRIOR = 1;
+  const BEIJING_UTC_OFFSET_H = 8;
   const RECENT_FAILURE_MS = 60 * 60 * 1000;
   const EXPLORE_RATE = 0.2;
   const UNKNOWN_HOST_MBPS = 10;
@@ -1046,9 +1054,28 @@
 
   // ---- choosing -------------------------------------------------------------
 
-  function historyScore(history, host) {
+  // night 00-08, day 08-18, peak 18-24, Beijing time, for a wall-clock time.
+  function beijingBand(epochMs) {
+    if (typeof epochMs !== "number" || !isFinite(epochMs)) {
+      return null;
+    }
+    const hour = ((Math.floor(epochMs / 3600000) + BEIJING_UTC_OFFSET_H) % 24 + 24) % 24;
+    return hour >= 18 ? "peak" : (hour >= 8 ? "day" : "night");
+  }
+
+  // A host's expected rate. Given a band, the band's own record pulls the
+  // all-hours one toward it as it gathers samples.
+  function historyScore(history, host, band) {
     const rec = history && history.hosts && history.hosts[host];
-    return rec && rec.n > 0 ? rec.mbps : null;
+    const all = rec && rec.n > 0 ? rec.mbps : null;
+    const b = band && rec && rec.bands && rec.bands[band];
+    if (!b || !(b.n > 0)) {
+      return all;
+    }
+    if (all == null) {
+      return b.mbps;
+    }
+    return (b.mbps * b.n + all * BAND_PRIOR) / (b.n + BAND_PRIOR);
   }
 
   function recentlyFailed(history, host, now) {
@@ -1082,15 +1109,16 @@
     if (!pool.length) {
       return [];
     }
+    const band = beijingBand(i.now);
     const failedLately = function (h) { return recentlyFailed(i.history, h, now) ? 1 : 0; };
     // An unknown host counts as the lower median of the measured ones, so it
     // never outranks a host already measured as good.
     const known = pool.filter(function (h) { return !failedLately(h); })
-      .map(function (h) { return historyScore(i.history, h); })
+      .map(function (h) { return historyScore(i.history, h, band); })
       .filter(function (s) { return s != null; }).sort(function (a, b) { return a - b; });
     const typical = known.length ? known[Math.floor((known.length - 1) / 2)] : UNKNOWN_HOST_MBPS;
     const score = function (h) {
-      const s = historyScore(i.history, h);
+      const s = historyScore(i.history, h, band);
       return s == null ? typical : s;
     };
     const overseas = function (h) { return describeHost(h).region === "overseas" ? 1 : 0; };
@@ -1168,15 +1196,25 @@
 
   // ---- history --------------------------------------------------------------
 
-  function recordSample(history, host, mbps, now) {
-    const h = history && typeof history === "object" ? history : {};
-    h.hosts = h.hosts || {};
-    const rec = h.hosts[host] || { mbps: 0, n: 0, at: now };
+  // Folds one sample into a decaying average { mbps, n, at }.
+  function decayedAverage(rec, mbps, now, halfLifeMs) {
     const age = Math.max(0, now - (rec.at || now));
-    const nEff = rec.n * Math.pow(0.5, age / HISTORY_HALF_LIFE_MS);
+    const nEff = rec.n * Math.pow(0.5, age / halfLifeMs);
     rec.mbps = (rec.mbps * nEff + mbps) / (nEff + 1);
     rec.n = nEff + 1;
     rec.at = now;
+    return rec;
+  }
+
+  function recordSample(history, host, mbps, now) {
+    const h = history && typeof history === "object" ? history : {};
+    h.hosts = h.hosts || {};
+    const rec = decayedAverage(h.hosts[host] || { mbps: 0, n: 0, at: now }, mbps, now, HISTORY_HALF_LIFE_MS);
+    const band = beijingBand(now);
+    if (band) {
+      rec.bands = rec.bands && typeof rec.bands === "object" ? rec.bands : {};
+      rec.bands[band] = decayedAverage(rec.bands[band] || { mbps: 0, n: 0, at: now }, mbps, now, BAND_HALF_LIFE_MS);
+    }
     h.hosts[host] = rec;
     return h;
   }
@@ -1237,6 +1275,7 @@
     stuckRaceVerdict,
     nextCooldown,
     historyScore,
+    beijingBand,
     recentlyFailed,
     recordSample,
     recordFailure,
@@ -1268,6 +1307,9 @@
   const LIFTED_CLASS = "ba-lifted";
   const REVEAL_HOTZONE = 150;
   const REVEAL_TIMEOUT = 2600;
+  // How long the badge shows after a page opens. It is how people tell that
+  // the script is installed, so it can't start out hidden.
+  const INTRO_TIMEOUT = 6000;
   const STALL_GRACE_MS = 2500;
   const ENGINE_TICK_MS = 500;
   // After a synthetic timeout the player retries the same range at once. If
@@ -1287,6 +1329,10 @@
 
   let immersive = false;
   let revealTimer = null;
+  let revealUntil = 0;
+  let introPending = false;
+  let badgeHovered = false;
+  let shownStatus = "";
   let playerObserver = null;
   let observedContainer = null;
   let watchedVideo = null;
@@ -1403,10 +1449,14 @@
       return;
     }
     const accent = ACCENT_PRESETS[config.accent] || ACCENT_PRESETS.bili;
-    const surface = SURFACES[resolveTheme()] || SURFACES.light;
+    const theme = resolveTheme() === "dark" ? "dark" : "light";
+    const surface = SURFACES[theme];
     Object.keys(surface).forEach(function (name) {
       host.style.setProperty(name, surface[name]);
     });
+    // Native parts the panel doesn't draw itself (a scrollbar, a <select>'s
+    // open list) follow the panel's theme rather than the page's.
+    host.style.setProperty("color-scheme", theme);
     const rgb = hexToRgb(accent.hex);
     host.style.setProperty("--ba-accent", accent.hex);
     host.style.setProperty("--ba-accent-strong", accent.strong);
@@ -2749,6 +2799,9 @@
       }
       return;
     }
+    if (introPending) {
+      introduceBadge();
+    }
     if (engine.hiddenSince !== null) {
       engine.hiddenSpans.push([engine.hiddenSince, now]);
       if (engine.hiddenSpans.length > 20) {
@@ -3354,8 +3407,13 @@
   function zapBadge() {
     const host = document.getElementById(BUTTON_ID);
     const badge = host && host.shadowRoot && host.shadowRoot.querySelector(".ba-toggle");
-    if (!badge || !badge.classList || document.hidden || prefersReducedMotion() ||
-        host.classList.contains(IMMERSED_CLASS)) {
+    if (!badge || !badge.classList || document.hidden) {
+      return;
+    }
+    if (!immersive) {
+      revealBadge();
+    }
+    if (prefersReducedMotion() || host.classList.contains(IMMERSED_CLASS)) {
       return;
     }
     // Dropping the class and reading layout restarts a zap still in flight.
@@ -3364,16 +3422,47 @@
     badge.classList.add("ba-zap");
   }
 
-  function revealBadge() {
+  // The badge keeps out of the way: it shows when a page opens, fades, and
+  // comes back when the pointer nears its corner, when the video moves to
+  // another server, and when playback runs into trouble. While the player
+  // fills the window only the pointer brings it back.
+  function revealBadge(ms) {
     setBadgeHidden(false);
+    revealUntil = Math.max(revealUntil, nowMs() + (ms || REVEAL_TIMEOUT));
     if (revealTimer) {
       clearTimeout(revealTimer);
     }
-    revealTimer = setTimeout(function () {
-      if (immersive && !panelIsOpen()) {
-        setBadgeHidden(true);
-      }
-    }, REVEAL_TIMEOUT);
+    revealTimer = setTimeout(settleBadge, revealUntil - nowMs());
+  }
+
+  function settleBadge() {
+    revealTimer = null;
+    // Closing the panel and leaving the badge each start the wait again.
+    if (panelIsOpen() || badgeHovered) {
+      return;
+    }
+    if (!immersive && (shownStatus === "testing" || shownStatus === "buffering")) {
+      revealTimer = setTimeout(settleBadge, REVEAL_TIMEOUT);
+      return;
+    }
+    setBadgeHidden(true);
+  }
+
+  // A page opened in a background tab shows the badge once it is looked at.
+  function introduceBadge() {
+    introPending = !!document.hidden;
+    if (!introPending) {
+      revealBadge(INTRO_TIMEOUT);
+    }
+  }
+
+  function noticeStatus(key) {
+    const changed = key !== shownStatus;
+    shownStatus = key;
+    if (changed && !immersive && !document.hidden &&
+        (key === "testing" || key === "buffering" || key === "slow")) {
+      revealBadge();
+    }
   }
 
   function setImmersive(next) {
@@ -3381,22 +3470,22 @@
       return;
     }
     immersive = next;
+    if (!immersive || panelIsOpen()) {
+      return;
+    }
     if (revealTimer) {
       clearTimeout(revealTimer);
       revealTimer = null;
     }
-    setBadgeHidden(immersive && !panelIsOpen());
+    revealUntil = 0;
+    introPending = false;
+    badgeHovered = false;
+    setBadgeHidden(true);
   }
 
   // Live rooms run a different player: no .bpx-player-container, no data-screen,
   // nothing detectScreenMode() can read (checked against a real room — a live
-  // page has zero bpx-* elements). Without this the badge sits permanently over
-  // the chat column.
-  //
-  // Kept separate from detectScreenMode() on purpose. That function answers
-  // "what screen mode is the player in", and answering "web" for a live page
-  // would also satisfy the setLifted() test below, nudging the badge to
-  // bottom:84px on every live page as a side effect.
+  // page has zero bpx-* elements).
   function isLivePage() {
     const host = root.location && typeof root.location.hostname === "string"
       ? root.location.hostname.toLowerCase()
@@ -3428,7 +3517,7 @@
   function refreshImmersive() {
     const mode = detectScreenMode();
     setLifted(mode === "web" || mode === "full" || mode === "wide");
-    setImmersive(mode === "web" || mode === "full" || isLivePage());
+    setImmersive(mode === "web" || mode === "full");
   }
 
   function ensurePlayerObserver() {
@@ -3449,9 +3538,6 @@
   }
 
   function handlePointerMove(event) {
-    if (!immersive) {
-      return;
-    }
     const nearRight = (root.innerWidth - event.clientX) < REVEAL_HOTZONE;
     const nearBottom = (root.innerHeight - event.clientY) < REVEAL_HOTZONE;
     if (nearRight && nearBottom) {
@@ -3479,7 +3565,8 @@
         smooth: ["Playing smoothly", ""],
         testing: ["Testing other servers…", ""],
         buffering: ["Buffering", ""],
-        slow: ["Slow network", ""]
+        slow: ["Slow network", ""],
+        livePage: ["Live stream", "Live streams aren't accelerated yet"]
       },
       notes: {
         native: function (server) { return "Native server · " + server; },
@@ -3535,7 +3622,8 @@
         smooth: ["播放流畅", ""],
         testing: ["正在测试其他线路…", ""],
         buffering: ["缓冲中", ""],
-        slow: ["网络较慢", ""]
+        slow: ["网络较慢", ""],
+        livePage: ["直播", "直播暂不加速"]
       },
       notes: {
         native: function (server) { return "原生线路 · " + server; },
@@ -3598,14 +3686,18 @@
     return host && host.shadowRoot;
   }
 
-  // What the panel reports, from what the engine measured and did. Live pages
-  // and pages without a video keep the simple states.
+  // What the panel reports, from what the engine measured and did. Pages
+  // without a video keep the simple states, and a live page says that the
+  // engine doesn't cover it.
   function computeStatus() {
     if (!config.enabled) {
       return { key: "off", legacy: true };
     }
+    if (isLivePage()) {
+      return { key: "livePage", legacy: true };
+    }
     const session = engine.current;
-    if (!session || isLivePage()) {
+    if (!session) {
       return { key: state.status === "smooth" ? "smooth" : "idle", legacy: true };
     }
     const host = session.active || session.lastHost;
@@ -3892,6 +3984,7 @@
     const master = shadow.getElementById("ba-master");
 
     syncMotion(info);
+    noticeStatus(info.key);
     if (word) {
       word.textContent = words[0];
     }
@@ -3950,7 +4043,13 @@
       "@keyframes ba-burst{0%{opacity:.75;transform:scale(1)}100%{opacity:0;transform:scale(1.8)}}",
       ".ba-panel{display:none;flex-direction:column;position:absolute;right:0;bottom:48px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);padding:16px;border:1px solid var(--ba-border);border-radius:14px;background:var(--ba-surface);box-shadow:0 18px 46px var(--ba-panel-shadow);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px)}",
       ".ba-panel.open{display:flex}",
-      ".ba-body{overflow-y:auto;min-height:0}",
+      // A thin scrollbar in the panel's own colours. The body reaches 12px into
+      // the panel's right padding and pads it back, so the scrollbar (Advanced
+      // open) sits near the panel's edge instead of against the cards.
+      ".ba-body{overflow-y:auto;min-height:0;margin-right:-12px;padding-right:12px;scrollbar-width:thin;scrollbar-color:var(--ba-border-in) transparent}",
+      ".ba-body::-webkit-scrollbar{width:8px}",
+      ".ba-body::-webkit-scrollbar-track{background:transparent}",
+      ".ba-body::-webkit-scrollbar-thumb{background:var(--ba-border-in);border-radius:4px}",
       ".ba-head{display:flex;align-items:center;gap:8px;margin-bottom:14px}",
       ".ba-head>svg{width:18px;height:18px;color:var(--ba-accent);flex:0 0 auto}",
       ".ba-seg{position:relative;display:inline-grid;grid-template-columns:32px 32px;height:24px;border:1px solid var(--ba-border-in);border-radius:8px;background:var(--ba-dot-bg);overflow:hidden;flex:0 0 auto}",
@@ -4025,8 +4124,11 @@
       // Chromium, 8px in WebKit), so its text never lined up with a text input.
       // Dropping the native appearance removes the inset; the chevron is ours.
       ".ba-field select{-webkit-appearance:none;appearance:none;padding-right:26px;background-image:var(--ba-chevron);background-repeat:no-repeat;background-position:right 8px center;background-size:8px 5px}",
+      // Seven swatches take 182px, which fits beside the 96px caption even
+      // when a classic 17px scrollbar narrows the panel; at 22px the last one
+      // wrapped to a line of its own whenever Advanced was open.
       ".ba-swatches{display:flex;align-items:center;gap:7px;min-height:32px;flex-wrap:wrap}",
-      ".ba-sw{width:22px;height:22px;border-radius:50%;padding:0;border:none;cursor:pointer;box-shadow:0 0 0 1px var(--ba-border-in) inset;transition:transform .12s ease}",
+      ".ba-sw{width:20px;height:20px;border-radius:50%;padding:0;border:none;cursor:pointer;box-shadow:0 0 0 1px var(--ba-border-in) inset;transition:transform .12s ease}",
       ".ba-sw:hover{transform:scale(1.12)}",
       ".ba-sw[aria-pressed=\"true\"]{box-shadow:0 0 0 2px var(--ba-card),0 0 0 4px var(--ba-accent)}",
       ".ba-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}",
@@ -4041,7 +4143,15 @@
     toggle.title = "Bilibili Accelerator";
     toggle.setAttribute("aria-label", "Bilibili Accelerator");
     toggle.innerHTML = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M13 2 4 14h7l-1 8 10-13h-7l1-7Z\"/></svg>";
-    toggle.addEventListener("mouseenter", function () { if (immersive) { revealBadge(); } });
+    toggle.addEventListener("mouseenter", function () {
+      badgeHovered = true;
+      revealBadge();
+    });
+    toggle.addEventListener("mouseleave", function () {
+      badgeHovered = false;
+      revealBadge();
+    });
+    toggle.addEventListener("focus", function () { revealBadge(); });
     toggle.addEventListener("animationend", function (event) {
       if (event.animationName === "ba-burst") {
         toggle.classList.remove("ba-zap");
@@ -4288,16 +4398,28 @@
     diag.type = "button";
     diag.dataset.i18n = "diag";
     diag.textContent = t("diag");
+    let diagTimer = null;
+    function showDiagResult(key, ms) {
+      diag.textContent = t(key);
+      clearTimeout(diagTimer);
+      diagTimer = setTimeout(function () { diag.textContent = t("diag"); }, ms);
+    }
     diag.addEventListener("click", function () {
       const text = JSON.stringify(buildDiagnostics(), null, 2);
+      // writeText() reports failure by rejecting (permission denied, page not
+      // focused), not by throwing, so "Copied" waits until it has resolved.
+      let copying;
       try {
-        root.navigator.clipboard.writeText(text);
-        diag.textContent = t("diagCopied");
-        setTimeout(function () { diag.textContent = t("diag"); }, 1500);
-      } catch (_) {
-        console.info("[BiliAccelerator] diagnostics", text);
-        diag.textContent = t("diagConsole");
+        copying = Promise.resolve(root.navigator.clipboard.writeText(text));
+      } catch (error) {
+        copying = Promise.reject(error);
       }
+      copying.then(function () {
+        showDiagResult("diagCopied", 1500);
+      }, function () {
+        console.info("[BiliAccelerator] diagnostics", text);
+        showDiagResult("diagConsole", 4000);
+      });
     });
 
     const reload = document.createElement("button");
@@ -4343,9 +4465,7 @@
         return;
       }
       panel.classList.remove("open");
-      if (immersive) {
-        revealBadge();
-      }
+      revealBadge();
     }
 
     toggle.addEventListener("click", function () {
@@ -4355,18 +4475,7 @@
         drawSpeed();
         updateSpeedReadouts();
       }
-      if (!immersive) {
-        return;
-      }
-      if (panel.classList.contains("open")) {
-        if (revealTimer) {
-          clearTimeout(revealTimer);
-          revealTimer = null;
-        }
-        setBadgeHidden(false);
-      } else {
-        revealBadge();
-      }
+      revealBadge();
     });
 
     document.addEventListener("click", function (event) {
@@ -4410,7 +4519,10 @@
 
   root.BiliAccelerator = {
     getConfig: function () { return Object.assign({}, config); },
-    setConfig: function (next) { saveConfig(Object.assign({}, config, next || {})); renderStatus(); applyTheme(); return this.getConfig(); },
+    // applyLang() re-renders the status too, and re-translates the panel when
+    // `lang` changed; the panel's own 中/EN toggle would otherwise see the
+    // language already set and leave it half translated.
+    setConfig: function (next) { saveConfig(Object.assign({}, config, next || {})); applyLang(); applyTheme(); return this.getConfig(); },
     getStats: function () { return JSON.parse(JSON.stringify(state)); },
     getDiagnostics: function () { return buildDiagnostics(); },
     rewriteUrl: function (url) { return core.rewriteUrl(url, rewriteConfig()); },
@@ -4429,6 +4541,7 @@
 
   function bootstrapUi() {
     installUi();
+    introduceBadge();
     installImmersiveWatch();
     installSpeedMeter();
   }

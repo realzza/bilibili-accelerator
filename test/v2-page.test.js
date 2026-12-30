@@ -589,17 +589,14 @@ test("live segment URLs pass through untouched (no VOD host swap)", () => {
   assert.equal(xhr._url, liveUrl);
 });
 
-test("live pages enter immersive mode so the badge can auto-hide", () => {
+test("the badge fades on a live page", () => {
   const { document } = loadPageWithLiveHost();
   const host = document.getElementById("bili-accelerator-button");
   assert.ok(host, "installs the floating badge");
-  assert.equal(host.classList.contains("ba-immersed"), true,
-    "live pages should hide the badge the same way web fullscreen does");
-  // isLivePage() is deliberately not routed through detectScreenMode(): a live
-  // page reporting "web" there would also satisfy refreshImmersive's setLifted
-  // test and shift the badge to bottom:84px, which nothing asked for.
+  // This harness runs timers at once, so the first few seconds are over.
+  assert.equal(host.classList.contains("ba-immersed"), true);
   assert.equal(host.classList.contains("ba-lifted"), false,
-    "hiding the badge on a live page must not also lift it");
+    "fading on a live page must not also lift the badge");
 });
 
 test("bangumi video_info.dash has its PCDN rewritten; durl is left as issued", () => {
