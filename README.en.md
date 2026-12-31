@@ -29,12 +29,14 @@ Bilibili Accelerator measures how fast the video is actually downloading. If tha
 
 ## Measured results
 
-| | Before the switch | After |
+| | Slow server | After the automatic switch |
 | --- | --- | --- |
-| Download speed | 1–2 Mbps | 16–47 Mbps |
-| Buffered ahead | 4–9 s | 70 s, reached in 8–24 s |
+| Download speed | 1–2 Mbps | **16–47 Mbps** |
+| Video buffered ahead | under 9 seconds | **70 seconds** |
 
-<sub>Tested from the US West Coast in September 2026 in Chromium, signed in, with one run on each of two rarely watched videos. Neither stalled after it started. The original server was deliberately set to a slow one to trigger the switch. Results vary by region and ISP; the full record is in [docs/vod-routing.md](docs/vod-routing.md#validation-so-far).</sub>
+The more video is buffered ahead, the less likely playback is to stall. The test used two rarely watched videos. After the switch they took 8 and 24 seconds to buffer 70 seconds ahead, and neither stalled after it started.
+
+<sub>Tested from the US West Coast in September 2026 in Chromium, signed in, one run per video. The slow server was chosen on purpose to trigger the switch. Results vary by region and ISP; the full record is in [docs/vod-routing.md](docs/vod-routing.md#validation-so-far).</sub>
 
 ## Install
 
