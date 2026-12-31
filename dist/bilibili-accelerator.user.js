@@ -27,7 +27,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function createCore() {
   "use strict";
 
-  const SCHEMA_VERSION = 4;
+  const SCHEMA_VERSION = 5;
 
   // Healthy UPOS mirrors we are willing to rewrite toward. The default target
   // is DEFAULT_CONFIG.pcdnHost and the auto-selection pool is CANDIDATE_POOL;
@@ -43,7 +43,9 @@
     "upos-sz-mirrorakam.akamaized.net",
     "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
-    "upos-sz-mirrorhwov.bilivideo.com"
+    "upos-sz-mirrorhwov.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-mirror08c.bilivideo.com"
   ]);
 
   // Panel appearance options. Keys only; the colours are in themes.js. Core
@@ -75,15 +77,25 @@
   // overseas viewers have pulled and slowest while it relays one they haven't
   // (docs/vod-routing.md). Baking either geography into this list is the bug,
   // not the fix.
+  //
+  // Checked 2026-12-30: mirroraliov answers a swapped path with 403, mirrorhwov
+  // doesn't resolve, and mirrorhw redirects to a host outside bilivideo.com, so
+  // they are left out. Where Bilibili assigns one of them, its issued URL is
+  // still a candidate. mirror14b is fast but listed as PCDN below.
   const CANDIDATE_POOL = Object.freeze([
     "upos-sz-mirrorcosov.bilivideo.com",
-    "upos-sz-mirroraliov.bilivideo.com",
-    "upos-sz-mirrorhwov.bilivideo.com",
     "upos-sz-mirrorali.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-mirror08c.bilivideo.com",
     "upos-tf-all-hw.bilivideo.com",
-    "upos-sz-mirrorhw.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
     "upos-tf-all-tx.bilivideo.com"
+  ]);
+
+  const RETIRED_HOSTS = Object.freeze([
+    "upos-sz-mirroraliov.bilivideo.com",
+    "upos-sz-mirrorhwov.bilivideo.com",
+    "upos-sz-mirrorhw.bilivideo.com"
   ]);
 
   const DEFAULT_CONFIG = Object.freeze({
@@ -147,11 +159,12 @@
     const storedVersion = config && config.schemaVersion;
     const merged = Object.assign({}, DEFAULT_CONFIG, config || {});
 
-    // v3 widened the candidate pool to take in the overseas mirrors. The pool is
-    // not user-editable, so a stored copy is only ever an older default — and
-    // since a non-empty array satisfies the check below, leaving it alone would
-    // pin existing installs to the mainland-only pool permanently.
-    if (!(storedVersion >= 3)) {
+    // v3 widened the candidate pool to take in the overseas mirrors, and v5
+    // replaced three mirrors that stopped serving. The pool is not
+    // user-editable, so a stored copy is only ever an older default — and since
+    // a non-empty array satisfies the check below, leaving it alone would pin
+    // existing installs to the old pool permanently.
+    if (!(storedVersion >= 5)) {
       merged.candidatePool = CANDIDATE_POOL.slice();
     }
 
@@ -162,6 +175,13 @@
     // a config that carries a version is a saved one, so a host named in a
     // partial config is never second-guessed.
     if (typeof storedVersion === "number" && storedVersion < 4 && merged.selection !== "fixed") {
+      merged.pcdnHost = DEFAULT_CONFIG.pcdnHost;
+    }
+
+    // The same goes for the mirrors v5 dropped. Under auto the picker is hidden
+    // and PCDN URLs would go to a server that no longer answers.
+    if (typeof storedVersion === "number" && storedVersion < 5 && merged.selection !== "fixed" &&
+        RETIRED_HOSTS.indexOf(merged.pcdnHost) !== -1) {
       merged.pcdnHost = DEFAULT_CONFIG.pcdnHost;
     }
 
@@ -739,6 +759,21 @@
   const RACE_BYTES = 768 * 1024;
   const RACE_TIMEOUT_MS = 4000;
 
+  // 768 KB on a new connection is mostly slow start: a mirror across the
+  // Pacific delivers it at about 5 Mbps and then carries 30 to 80. That is
+  // enough to tell for an ordinary stream, but for a heavy one it favours the
+  // nearest host, which may not carry the bitrate. So a race for a heavy stream
+  // reads more, from one more host, and compares what each holds after its
+  // first megabyte (docs/vod-routing.md).
+  const HEAVY_STREAM_BPS = 12e6;
+  const LONG_RACE_BYTES = 3 * 1024 * 1024;
+  const LONG_RACE_MIN_BYTES = 2 * 1024 * 1024;
+  const RAMP_BYTES = 1024 * 1024;
+  const MIN_SUSTAINED_BYTES = 512 * 1024;
+  // The nearest host finishes first and may be the slowest once the others are
+  // up to speed, so they get this long to show it.
+  const LONG_RACE_GRACE_MS = 1000;
+
   // Shaka Player's estimator settings: a sample needs 16 KB to count, the
   // estimate needs 128 KB in total, and the lower of a 2 s and a 5 s average
   // is used so it falls fast and recovers slowly.
@@ -775,6 +810,11 @@
   const SWITCH_GAIN = 1.5;
   const MAX_SWITCHES = 4;
   const SWITCH_BACKOFF_MS = 10000;
+  // A short race can't tell which host will carry a heavy stream, so a switch
+  // it made there is looked at again sooner.
+  const SWITCH_RECHECK_MS = 3000;
+  // What asking for a fragment again costs besides the download itself.
+  const RESTART_MS = 300;
   const NO_SWITCH_COOLDOWN_MS = 15000;
   const MAX_COOLDOWN_MS = 120000;
   const LOST_RACE_REST_MS = 60000;
@@ -1048,6 +1088,16 @@
     return dt > 0 ? 8000 * (last[1] - first[1]) / dt : 0;
   }
 
+  // The same over the window just past. recentRate() ends at the last sample,
+  // so a transfer that has stopped still reads as fast; this one falls to 0.
+  function heldRate(samples, now, windowMs) {
+    const all = samples || [];
+    const past = all.filter(function (s) { return now - s[0] >= windowMs; });
+    const from = past.length ? past[past.length - 1] : all[0];
+    const last = all[all.length - 1];
+    return from && now > from[0] ? 8000 * (last[1] - from[1]) / (now - from[0]) : 0;
+  }
+
   // ---- when to act ----------------------------------------------------------
 
   // What a request in flight has been getting. A fetch reports no progress
@@ -1157,20 +1207,84 @@
     return !!(rec && rec.lastFailAt && now - rec.lastFailAt < RECENT_FAILURE_MS);
   }
 
-  // Two hosts to race against the current one. The other issued host comes
-  // first until it has been measured this session: it is the player's own
-  // alternative and sometimes the best. The rest go by history, with unknown
-  // hosts scored as ordinary so they still get tried, and one pick in five
-  // drawn at random so history keeps learning.
+  // How a race is run. A request that has received nothing needs an answer
+  // soon, so it gets the short race whatever the stream.
+  //   input: { requiredBps, silent, available }, available being the bytes left
+  //   in the stuck fragment, if there is one
+  function racePlan(input) {
+    const i = input || {};
+    const available = i.available > 0 ? i.available : Infinity;
+    const heavy = i.requiredBps > HEAVY_STREAM_BPS;
+    const long = heavy && !i.silent && available >= LONG_RACE_MIN_BYTES;
+    return {
+      heavy,
+      long,
+      bytes: Math.min(long ? LONG_RACE_BYTES : RACE_BYTES, available),
+      challengers: long ? 3 : 2
+    };
+  }
+
+  // Record a contender's progress and, once it is past the ramp, the rate it
+  // has held since.
+  function noteRaceBytes(r, bytes, ms) {
+    r.bytes = bytes;
+    r.ms = ms;
+    if (!r.ramped) {
+      if (bytes >= RAMP_BYTES) {
+        r.ramped = { bytes, ms };
+      }
+    } else if (bytes - r.ramped.bytes >= MIN_SUSTAINED_BYTES) {
+      r.sustainedBps = (bytes - r.ramped.bytes) * 8000 / Math.max(1, ms - r.ramped.ms);
+    }
+  }
+
+  // The results of a long race as raceVerdict() reads them: each host's time
+  // for the race bytes at the rate it held. A host that hasn't finished counts
+  // too once it has shown one. A host that finished without showing one, where
+  // the body can't be read in pieces, counts by its average.
+  function sustainedResults(results, raceBytes) {
+    return (results || []).map(function (r) {
+      const rate = r.sustainedBps > 0 ? r.sustainedBps : r.ok ? r.bytes * 8000 / Math.max(1, r.ms) : 0;
+      return Object.assign({}, r, rate > 0
+        ? { ok: true, bytes: raceBytes, ms: raceBytes * 8000 / rate }
+        : { ok: false });
+    });
+  }
+
+  // How long a fragment in flight may still take where it is before asking the
+  // winner for all of it again is the quicker way. 0 means ask now.
+  //   req: { total, loaded, startedAt, unmetered }, rateBps what it is getting,
+  //   or what its host has been giving if it has only just begun
+  function graceInFlight(req, now, rateBps, winnerBps) {
+    if (!(winnerBps > 0) || !(req.total > 0)) {
+      return 0;
+    }
+    const againMs = req.total * 8000 / winnerBps + RESTART_MS;
+    let restMs = rateBps > 0 ? (req.total - (req.loaded || 0)) * 8000 / rateBps : Infinity;
+    if (req.unmetered) {
+      // How much of a fetch is left isn't known (see stuckVerdict).
+      const elapsed = now - req.startedAt;
+      restMs = Math.max(elapsed, restMs - elapsed);
+    }
+    return restMs < againMs ? againMs : 0;
+  }
+
+  // The hosts to race against the current one, two unless `count` says
+  // otherwise. The other issued host comes first until it has been measured
+  // this session: it is the player's own alternative and sometimes the best.
+  // The rest go by history, with unknown hosts scored as ordinary so they still
+  // get tried, and one race in five draws its last pick at random so history
+  // keeps learning.
   //
   // Ties, which is every host before any history exists, go to mainland
   // mirrors. Bilibili assigns one overseas edge per region, so the overseas
   // mirrors it did not issue see little of that region's traffic and are cold,
   // while a mainland mirror sits next to origin and holds every file.
   //   input: { candidates, current, issued, measured, failed, lost, history,
-  //            now, random }
+  //            now, random, count }
   function pickChallengers(input) {
     const i = input || {};
+    const count = i.count || 2;
     const now = i.now || 0;
     const rand = typeof i.random === "function" ? i.random : Math.random;
     const failed = i.failed || {};
@@ -1207,14 +1321,14 @@
       }
     });
     ordered.forEach(function (h) {
-      if (picks.length < 2 && picks.indexOf(h) === -1) {
+      if (picks.length < count && picks.indexOf(h) === -1) {
         picks.push(h);
       }
     });
-    if (picks.length === 2 && rand() < EXPLORE_RATE) {
+    if (picks.length === count && rand() < EXPLORE_RATE) {
       const rest = pool.filter(function (h) { return picks.indexOf(h) === -1; });
       if (rest.length) {
-        picks[1] = rest[Math.floor(rand() * rest.length) % rest.length];
+        picks[count - 1] = rest[Math.floor(rand() * rest.length) % rest.length];
       }
     }
     return picks;
@@ -1260,10 +1374,11 @@
   }
 
   // Time before the next race: after a switch it doubles with each one; after
-  // a race that changed nothing it doubles too, up to two minutes.
+  // a race that changed nothing it doubles too, up to two minutes. "recheck" is
+  // a switch made on a heavy stream by a short race.
   function nextCooldown(kind, switches, previousMs) {
-    if (kind === "switch") {
-      return SWITCH_BACKOFF_MS * Math.pow(2, Math.max(0, switches - 1));
+    if (kind === "switch" || kind === "recheck") {
+      return (kind === "switch" ? SWITCH_BACKOFF_MS : SWITCH_RECHECK_MS) * Math.pow(2, Math.max(0, switches - 1));
     }
     return Math.min(MAX_COOLDOWN_MS, previousMs ? previousMs * 2 : NO_SWITCH_COOLDOWN_MS);
   }
@@ -1304,7 +1419,10 @@
 
   // ---- labels ---------------------------------------------------------------
 
-  const VENDORS = { cos: "tencent", ali: "alibaba", hw: "huawei", tx: "tencent", akam: "akamai" };
+  const VENDORS = {
+    cos: "tencent", tx: "tencent", ali: "alibaba", hw: "huawei", "08c": "huawei",
+    bos: "baidu", bd: "baidu", akam: "akamai"
+  };
 
   // What a host is, for the panel: which side of the Pacific and whose cloud.
   function describeHost(host) {
@@ -1326,6 +1444,8 @@
   return {
     RACE_BYTES,
     RACE_TIMEOUT_MS,
+    LONG_RACE_BYTES,
+    LONG_RACE_GRACE_MS,
     MAX_SWITCHES,
     ERROR_WINDOW_MS,
     SHORTFALL_RATE_FACTOR,
@@ -1342,9 +1462,14 @@
     candidatesFor,
     createEstimator,
     recentRate,
+    heldRate,
     inflightRate,
     stuckVerdict,
     evaluate,
+    racePlan,
+    noteRaceBytes,
+    sustainedResults,
+    graceInFlight,
     pickChallengers,
     raceVerdict,
     stuckRaceVerdict,
@@ -2767,10 +2892,12 @@
     if (!(start >= 0)) {
       return false;
     }
-    let end = start + routing.RACE_BYTES - 1;
-    if (stuckReq && stuckReq.end >= start) {
-      end = Math.min(end, stuckReq.end);
-    }
+    const plan = routing.racePlan({
+      requiredBps: session.requiredBps,
+      silent: !!stuckReq && !(stuckReq.unmetered ? stuckReq.firstByteAt : stuckReq.loaded > 0),
+      available: stuckReq && stuckReq.end >= start ? stuckReq.end - start + 1 : NaN
+    });
+    const end = start + plan.bytes - 1;
     const wall = Date.now();
     const now = nowMs();
     const challengers = routing.pickChallengers({
@@ -2781,7 +2908,8 @@
       failed: session.failed,
       lost: session.lost,
       history: engine.history,
-      now: wall
+      now: wall,
+      count: plan.challengers
     });
     let currentRate = 0;
     if (trigger !== "errors") {
@@ -2800,7 +2928,7 @@
       contenders.push({ host: current, url: currentUrl, incumbent: true });
     }
     if (!contenders.length) {
-      concludeRace(session, trigger, [], currentRate, end - start + 1, current, null);
+      concludeRace(session, trigger, [], currentRate, plan, current, null);
       return false;
     }
     session.racing = {
@@ -2809,10 +2937,10 @@
     };
     state.races += 1;
     renderStatus();
-    runRace(contenders, start, end, function (late) {
+    runRace(contenders, start, end, plan.long, function (late) {
       learnFromRace(session, late, true);
     }).then(function (results) {
-      concludeRace(session, trigger, results, currentRate, end - start + 1, current, stuckReq);
+      concludeRace(session, trigger, results, currentRate, plan, current, stuckReq);
     }, function () {
       session.racing = null;
     });
@@ -2822,9 +2950,11 @@
   // Fetch the same bytes from every contender at once and decide as soon as
   // the outcome is known: when the first challenger finishes, or, if the
   // current host is racing too, when it finishes or has taken SWITCH_GAIN
-  // times the winner's time without finishing. Contenders still running then
-  // get another second so their numbers reach history, and are cancelled.
-  function runRace(contenders, start, end, onLate) {
+  // times the winner's time without finishing. In a long race the others get a
+  // moment after the first to finish, since it needn't be the one that holds
+  // the highest rate. Contenders still running at the decision get another
+  // second so their numbers reach history, and are cancelled.
+  function runRace(contenders, start, end, long, onLate) {
     const expected = end - start + 1;
     return new Promise(function (resolve) {
       const t0 = nowMs();
@@ -2866,10 +2996,12 @@
         r.settled = true;
         left -= 1;
         if (!decided) {
-          if (r.incumbent || (r.ok && !incumbent)) {
+          if (r.incumbent || (r.ok && !incumbent && !long)) {
             decide();
           } else if (r.ok && !decideTimer) {
-            decideTimer = setTimeout(decide, Math.max(0, r.ms * routing.SWITCH_GAIN - (nowMs() - t0)));
+            decideTimer = setTimeout(decide, incumbent
+              ? Math.max(0, r.ms * routing.SWITCH_GAIN - (nowMs() - t0))
+              : routing.LONG_RACE_GRACE_MS);
           }
         }
         if (!left) {
@@ -2892,8 +3024,7 @@
           try { if (ctl) { ctl.abort(); } } catch (_) {}
         }, routing.RACE_TIMEOUT_MS);
         fetchRange(c.url, start, end, ctl, function (bytes) {
-          results[i].bytes = bytes;
-          results[i].ms = nowMs() - t0;
+          routing.noteRaceBytes(results[i], bytes, nowMs() - t0);
         }).then(function (r) {
           results[i].status = r.status;
           results[i].bytes = r.bytes;
@@ -2950,8 +3081,10 @@
       if (!r.settled) {
         return;
       }
-      if (r.ok || (r.cut && r.bytes >= 64 * 1024)) {
-        engine.history = routing.recordSample(engine.history, r.host, r.bytes * 8 / 1000 / Math.max(1, r.ms), wall);
+      // A long race can run out of time on a host that is delivering.
+      if (r.ok || r.bytes >= (r.cut ? 64 * 1024 : routing.RACE_BYTES)) {
+        const rateBps = r.sustainedBps > 0 ? r.sustainedBps : r.bytes * 8000 / Math.max(1, r.ms);
+        engine.history = routing.recordSample(engine.history, r.host, rateBps / 1e6, wall);
         session.measured[r.host] = true;
         if (late && r.ok && session.active && r.host !== session.active && !session.fallback) {
           session.fallback = r.host;
@@ -2966,7 +3099,7 @@
     }
   }
 
-  function concludeRace(session, trigger, results, currentRate, raceBytes, current, stuckReq) {
+  function concludeRace(session, trigger, results, currentRate, plan, current, stuckReq) {
     session.racing = null;
     const wall = Date.now();
     const now = nowMs();
@@ -2976,9 +3109,15 @@
       // it looked at the start; one that finished meanwhile has a real rate.
       pullTimings();
       currentRate = routing.inflightRate(stuckReq, stuckReq.endedAt || now);
+    } else if (trigger === "stuck" && stuckReq && plan.long && !stuckReq.ended) {
+      // The challengers are judged past their ramp, so the current host is
+      // too: it may have come up to speed while the race ran.
+      currentRate = Math.max(currentRate, routing.heldRate(stuckReq.samples, now, 1000));
     }
-    const challengers = results.filter(function (r) { return !r.incumbent; });
-    const incumbent = results.filter(function (r) { return r.incumbent && r.ok; })[0];
+    const raceBytes = plan.bytes;
+    const judged = plan.long ? routing.sustainedResults(results, raceBytes) : results;
+    const challengers = judged.filter(function (r) { return !r.incumbent; });
+    const incumbent = judged.filter(function (r) { return r.incumbent && r.ok; })[0];
     let baseRate = incumbent ? incumbent.bytes * 8000 / Math.max(1, incumbent.ms) : currentRate;
     let verdict;
     if (trigger === "stuck" && !incumbent) {
@@ -2991,7 +3130,21 @@
     } else {
       verdict = routing.raceVerdict(challengers, baseRate, raceBytes);
     }
-    const retryOn = verdict.retryOn || null;
+    // A long race can outlast the fragment it was for. Then the player has
+    // begun the next one on the same host, and that is the one to move. And
+    // starting a large fragment again can take longer than the rest of it.
+    let moving = trigger === "stuck" ? stuckReq : null;
+    let graceMs = 0;
+    if (plan.long) {
+      moving = session.inflight.filter(function (r) {
+        return r.kind === "video" && !r.handed && r.host === current;
+      })[0] || null;
+      const winner = challengers.filter(function (r) { return r.host === verdict.winner; })[0];
+      if (moving && winner) {
+        graceMs = routing.graceInFlight(moving, now, moving === stuckReq ? currentRate : baseRate, raceBytes * 8000 / winner.ms);
+      }
+    }
+    const retryOn = graceMs && moving === stuckReq ? null : verdict.retryOn || null;
     results.forEach(function (r) {
       if (!r.incumbent && r.host !== verdict.switchTo && r.host !== retryOn) {
         session.lost[r.host] = wall;
@@ -3008,6 +3161,7 @@
       contenders: results.map(function (r) {
         return {
           host: r.host, ok: r.ok, ms: Math.round(r.ms), kb: Math.round(r.bytes / 1024),
+          sustainedMbps: r.sustainedBps > 0 ? round1(r.sustainedBps / 1e6) : undefined,
           status: r.status, incumbent: r.incumbent || undefined, cut: r.cut || undefined
         };
       }),
@@ -3040,9 +3194,18 @@
       state.switches += 1;
       zapBadge();
       session.cooldownMs = 0;
-      session.nextRaceAt = now + routing.nextCooldown("switch", session.switches.length);
-      if (trigger === "stuck" && stuckReq) {
-        handTimeout(stuckReq);
+      session.nextRaceAt = now + routing.nextCooldown(plan.heavy && !plan.long ? "recheck" : "switch",
+        session.switches.length);
+      if (graceMs) {
+        // It may finish where it is, but gets no longer than starting it again
+        // on the winner would take.
+        setTimeout(function () {
+          if (!document.hidden && session.active === verdict.switchTo) {
+            handTimeout(moving);
+          }
+        }, graceMs);
+      } else if (moving) {
+        handTimeout(moving);
       }
     } else if (retryOn && stuckReq) {
       // The video stays and only this fragment moves. The next race may
@@ -4082,7 +4245,9 @@
         fastest: function (n) { return "Compared " + n + " servers; this one is fastest"; }
       },
       regions: { overseas: "Overseas", mainland: "Mainland" },
-      vendors: { tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", akamai: "Akamai" },
+      vendors: {
+        tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", baidu: "Baidu Cloud", akamai: "Akamai"
+      },
       switchCount: function (n) { return "Switched servers " + n + (n === 1 ? " time" : " times") + " on this video"; },
       p2pCount: function (n) { return "Kept " + n + " P2P node" + (n === 1 ? "" : "s") + " out of playback"; },
       spdTitle: "Download speed",
@@ -4135,7 +4300,7 @@
         fastest: function (n) { return "已比较 " + n + " 条线路，当前线路最快"; }
       },
       regions: { overseas: "海外", mainland: "大陆" },
-      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", akamai: "Akamai" },
+      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", baidu: "百度云", akamai: "Akamai" },
       switchCount: function (n) { return "本视频切换了 " + n + " 次线路"; },
       p2pCount: function (n) { return "已避开 " + n + " 个 P2P 节点"; },
       spdTitle: "下载速度",

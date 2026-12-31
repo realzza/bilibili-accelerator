@@ -1304,10 +1304,12 @@
     if (!(start >= 0)) {
       return false;
     }
-    let end = start + routing.RACE_BYTES - 1;
-    if (stuckReq && stuckReq.end >= start) {
-      end = Math.min(end, stuckReq.end);
-    }
+    const plan = routing.racePlan({
+      requiredBps: session.requiredBps,
+      silent: !!stuckReq && !(stuckReq.unmetered ? stuckReq.firstByteAt : stuckReq.loaded > 0),
+      available: stuckReq && stuckReq.end >= start ? stuckReq.end - start + 1 : NaN
+    });
+    const end = start + plan.bytes - 1;
     const wall = Date.now();
     const now = nowMs();
     const challengers = routing.pickChallengers({
@@ -1318,7 +1320,8 @@
       failed: session.failed,
       lost: session.lost,
       history: engine.history,
-      now: wall
+      now: wall,
+      count: plan.challengers
     });
     let currentRate = 0;
     if (trigger !== "errors") {
@@ -1337,7 +1340,7 @@
       contenders.push({ host: current, url: currentUrl, incumbent: true });
     }
     if (!contenders.length) {
-      concludeRace(session, trigger, [], currentRate, end - start + 1, current, null);
+      concludeRace(session, trigger, [], currentRate, plan, current, null);
       return false;
     }
     session.racing = {
@@ -1346,10 +1349,10 @@
     };
     state.races += 1;
     renderStatus();
-    runRace(contenders, start, end, function (late) {
+    runRace(contenders, start, end, plan.long, function (late) {
       learnFromRace(session, late, true);
     }).then(function (results) {
-      concludeRace(session, trigger, results, currentRate, end - start + 1, current, stuckReq);
+      concludeRace(session, trigger, results, currentRate, plan, current, stuckReq);
     }, function () {
       session.racing = null;
     });
@@ -1359,9 +1362,11 @@
   // Fetch the same bytes from every contender at once and decide as soon as
   // the outcome is known: when the first challenger finishes, or, if the
   // current host is racing too, when it finishes or has taken SWITCH_GAIN
-  // times the winner's time without finishing. Contenders still running then
-  // get another second so their numbers reach history, and are cancelled.
-  function runRace(contenders, start, end, onLate) {
+  // times the winner's time without finishing. In a long race the others get a
+  // moment after the first to finish, since it needn't be the one that holds
+  // the highest rate. Contenders still running at the decision get another
+  // second so their numbers reach history, and are cancelled.
+  function runRace(contenders, start, end, long, onLate) {
     const expected = end - start + 1;
     return new Promise(function (resolve) {
       const t0 = nowMs();
@@ -1403,10 +1408,12 @@
         r.settled = true;
         left -= 1;
         if (!decided) {
-          if (r.incumbent || (r.ok && !incumbent)) {
+          if (r.incumbent || (r.ok && !incumbent && !long)) {
             decide();
           } else if (r.ok && !decideTimer) {
-            decideTimer = setTimeout(decide, Math.max(0, r.ms * routing.SWITCH_GAIN - (nowMs() - t0)));
+            decideTimer = setTimeout(decide, incumbent
+              ? Math.max(0, r.ms * routing.SWITCH_GAIN - (nowMs() - t0))
+              : routing.LONG_RACE_GRACE_MS);
           }
         }
         if (!left) {
@@ -1429,8 +1436,7 @@
           try { if (ctl) { ctl.abort(); } } catch (_) {}
         }, routing.RACE_TIMEOUT_MS);
         fetchRange(c.url, start, end, ctl, function (bytes) {
-          results[i].bytes = bytes;
-          results[i].ms = nowMs() - t0;
+          routing.noteRaceBytes(results[i], bytes, nowMs() - t0);
         }).then(function (r) {
           results[i].status = r.status;
           results[i].bytes = r.bytes;
@@ -1487,8 +1493,10 @@
       if (!r.settled) {
         return;
       }
-      if (r.ok || (r.cut && r.bytes >= 64 * 1024)) {
-        engine.history = routing.recordSample(engine.history, r.host, r.bytes * 8 / 1000 / Math.max(1, r.ms), wall);
+      // A long race can run out of time on a host that is delivering.
+      if (r.ok || r.bytes >= (r.cut ? 64 * 1024 : routing.RACE_BYTES)) {
+        const rateBps = r.sustainedBps > 0 ? r.sustainedBps : r.bytes * 8000 / Math.max(1, r.ms);
+        engine.history = routing.recordSample(engine.history, r.host, rateBps / 1e6, wall);
         session.measured[r.host] = true;
         if (late && r.ok && session.active && r.host !== session.active && !session.fallback) {
           session.fallback = r.host;
@@ -1503,7 +1511,7 @@
     }
   }
 
-  function concludeRace(session, trigger, results, currentRate, raceBytes, current, stuckReq) {
+  function concludeRace(session, trigger, results, currentRate, plan, current, stuckReq) {
     session.racing = null;
     const wall = Date.now();
     const now = nowMs();
@@ -1513,9 +1521,15 @@
       // it looked at the start; one that finished meanwhile has a real rate.
       pullTimings();
       currentRate = routing.inflightRate(stuckReq, stuckReq.endedAt || now);
+    } else if (trigger === "stuck" && stuckReq && plan.long && !stuckReq.ended) {
+      // The challengers are judged past their ramp, so the current host is
+      // too: it may have come up to speed while the race ran.
+      currentRate = Math.max(currentRate, routing.heldRate(stuckReq.samples, now, 1000));
     }
-    const challengers = results.filter(function (r) { return !r.incumbent; });
-    const incumbent = results.filter(function (r) { return r.incumbent && r.ok; })[0];
+    const raceBytes = plan.bytes;
+    const judged = plan.long ? routing.sustainedResults(results, raceBytes) : results;
+    const challengers = judged.filter(function (r) { return !r.incumbent; });
+    const incumbent = judged.filter(function (r) { return r.incumbent && r.ok; })[0];
     let baseRate = incumbent ? incumbent.bytes * 8000 / Math.max(1, incumbent.ms) : currentRate;
     let verdict;
     if (trigger === "stuck" && !incumbent) {
@@ -1528,7 +1542,21 @@
     } else {
       verdict = routing.raceVerdict(challengers, baseRate, raceBytes);
     }
-    const retryOn = verdict.retryOn || null;
+    // A long race can outlast the fragment it was for. Then the player has
+    // begun the next one on the same host, and that is the one to move. And
+    // starting a large fragment again can take longer than the rest of it.
+    let moving = trigger === "stuck" ? stuckReq : null;
+    let graceMs = 0;
+    if (plan.long) {
+      moving = session.inflight.filter(function (r) {
+        return r.kind === "video" && !r.handed && r.host === current;
+      })[0] || null;
+      const winner = challengers.filter(function (r) { return r.host === verdict.winner; })[0];
+      if (moving && winner) {
+        graceMs = routing.graceInFlight(moving, now, moving === stuckReq ? currentRate : baseRate, raceBytes * 8000 / winner.ms);
+      }
+    }
+    const retryOn = graceMs && moving === stuckReq ? null : verdict.retryOn || null;
     results.forEach(function (r) {
       if (!r.incumbent && r.host !== verdict.switchTo && r.host !== retryOn) {
         session.lost[r.host] = wall;
@@ -1545,6 +1573,7 @@
       contenders: results.map(function (r) {
         return {
           host: r.host, ok: r.ok, ms: Math.round(r.ms), kb: Math.round(r.bytes / 1024),
+          sustainedMbps: r.sustainedBps > 0 ? round1(r.sustainedBps / 1e6) : undefined,
           status: r.status, incumbent: r.incumbent || undefined, cut: r.cut || undefined
         };
       }),
@@ -1577,9 +1606,18 @@
       state.switches += 1;
       zapBadge();
       session.cooldownMs = 0;
-      session.nextRaceAt = now + routing.nextCooldown("switch", session.switches.length);
-      if (trigger === "stuck" && stuckReq) {
-        handTimeout(stuckReq);
+      session.nextRaceAt = now + routing.nextCooldown(plan.heavy && !plan.long ? "recheck" : "switch",
+        session.switches.length);
+      if (graceMs) {
+        // It may finish where it is, but gets no longer than starting it again
+        // on the winner would take.
+        setTimeout(function () {
+          if (!document.hidden && session.active === verdict.switchTo) {
+            handTimeout(moving);
+          }
+        }, graceMs);
+      } else if (moving) {
+        handTimeout(moving);
       }
     } else if (retryOn && stuckReq) {
       // The video stays and only this fragment moves. The next race may
@@ -2619,7 +2657,9 @@
         fastest: function (n) { return "Compared " + n + " servers; this one is fastest"; }
       },
       regions: { overseas: "Overseas", mainland: "Mainland" },
-      vendors: { tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", akamai: "Akamai" },
+      vendors: {
+        tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", baidu: "Baidu Cloud", akamai: "Akamai"
+      },
       switchCount: function (n) { return "Switched servers " + n + (n === 1 ? " time" : " times") + " on this video"; },
       p2pCount: function (n) { return "Kept " + n + " P2P node" + (n === 1 ? "" : "s") + " out of playback"; },
       spdTitle: "Download speed",
@@ -2672,7 +2712,7 @@
         fastest: function (n) { return "已比较 " + n + " 条线路，当前线路最快"; }
       },
       regions: { overseas: "海外", mainland: "大陆" },
-      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", akamai: "Akamai" },
+      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", baidu: "百度云", akamai: "Akamai" },
       switchCount: function (n) { return "本视频切换了 " + n + " 次线路"; },
       p2pCount: function (n) { return "已避开 " + n + " 个 P2P 节点"; },
       spdTitle: "下载速度",

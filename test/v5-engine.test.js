@@ -12,6 +12,7 @@ const vm = require("node:vm");
 const COSOV = "upos-sz-mirrorcosov.bilivideo.com";
 const AKAM = "upos-hz-mirrorakam.akamaized.net";
 const ALI = "upos-sz-mirrorali.bilivideo.com";
+const BOS = "upos-sz-mirrorbos.bilivideo.com";
 const HW = "upos-sz-mirrorhw.bilivideo.com";
 const FILE = "/upgcxcode/05/16/42231991605/42231991605-1-30102.m4s";
 const AUDIO = "/upgcxcode/05/16/42231991605/42231991605-1-30280.m4s";
@@ -127,6 +128,29 @@ function loadEngine(opts) {
     return play.promise;
   }
 
+  // A race answered over time: [ms since the request, bytes received so far].
+  function curveFetch(curve, wanted, call) {
+    let sent = 0;
+    let step = 0;
+    let stop = null;
+    call.init.signal.addEventListener("abort", () => { call.aborted = true; if (stop) stop(new Error("aborted")); });
+    const startedAt = now;
+    const read = () => new Promise((resolve, reject) => {
+      stop = reject;
+      if (sent >= wanted) { resolve({ done: true }); return; }
+      const point = curve[step];
+      if (!point) { return; }   // nothing more ever comes
+      step += 1;
+      setTimeoutF(() => {
+        const upTo = Math.min(wanted, point[1]);
+        const value = { length: upTo - sent };
+        sent = upTo;
+        resolve({ done: false, value });
+      }, Math.max(0, startedAt + point[0] - now));
+    });
+    return Promise.resolve({ status: 206, headers: { get: () => "video/mp4" }, body: { getReader: () => ({ read, cancel() {} }) } });
+  }
+
   const fetches = [];
   const race = o.race || {};
   function fakeFetch(url, init) {
@@ -144,6 +168,9 @@ function loadEngine(opts) {
     const bytes = range ? Number(range[2]) - Number(range[1]) + 1 : 0;
     const call = { url, host, init, aborted: false };
     fetches.push(call);
+    if (spec.curve) {
+      return curveFetch(spec.curve, bytes, call);
+    }
     return new Promise((resolve, reject) => {
       const id = setTimeoutF(() => {
         let sent = false;
@@ -543,7 +570,7 @@ test("a synthetic timeout that brings no retry turns them off for the page", asy
 });
 
 test("a retry is never ended early, so the player keeps its own retries", async () => {
-  const env = loadEngine({ race: { [ALI]: { ms: 900, status: 206 }, [AKAM]: { ms: 1000, status: 206 }, [HW]: { ms: 700, status: 206 } } });
+  const env = loadEngine({ race: { [ALI]: { ms: 900, status: 206 }, [AKAM]: { ms: 1000, status: 206 }, [BOS]: { ms: 700, status: 206 } } });
   env.parse(playurl());
   let retry = null;
   await slowStart(env, () => { retry = env.playerRequest(akamUrl(FILE), "5000000-6499999"); });
@@ -560,6 +587,164 @@ test("a retry is never ended early, so the player keeps its own retries", async 
   assert.equal(diag.counters.switches, 2, "the engine still moves on");
   assert.equal(diag.synthetic.used, 1, "but only first attempts are ever ended early");
   assert.equal(retry.timeoutCalls, undefined);
+});
+
+// ---- heavy streams ---------------------------------------------------------
+
+const MIB = 1024 * 1024;
+function heavyPlayurl() {
+  const p = playurl();
+  p.data.dash.video[0].bandwidth = 20000000;
+  return p;
+}
+// Akamai is near and steady at 17 Mbps; the mainland mirrors take over a second
+// for the first megabyte and then carry 60 and 40.
+const NEAR = { curve: [[300, MIB / 2], [500, MIB], [1000, 2 * MIB], [1500, 3 * MIB]] };
+const FAR60 = { curve: [[1200, MIB], [1340, 2 * MIB], [1480, 3 * MIB]] };
+const FAR40 = { curve: [[1300, MIB], [1510, 2 * MIB], [1720, 3 * MIB]] };
+const HEAVY_RACE = { [AKAM]: NEAR, [ALI]: FAR40, [BOS]: FAR60 };
+const HEAVY_RANGE = "5000000-16999999";   // 12 MB, five seconds of video
+
+// The assigned host sends the fragment at 8 Mbps, less than half of what is
+// needed, from a time when nothing is buffered.
+async function heavyStart(env, onTimeout) {
+  const x = env.playerRequest(cosovUrl(FILE), HEAVY_RANGE, onTimeout);
+  for (let i = 1; i <= 10; i += 1) {
+    await env.advance(100);
+    x.progress(i * 100000);
+  }
+  return x;
+}
+
+test("a heavy stream goes to the host that holds the highest rate, not the one that finishes first", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  let retry = null;
+  const x = await heavyStart(env, () => { retry = env.playerRequest(akamUrl(FILE), HEAVY_RANGE); });
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI, BOS], "three hosts");
+  assert.equal(env.fetches[0].init.headers.Range, "bytes=5000000-" + (5000000 + 3 * MIB - 1), "3 MB each");
+  await env.advance(1700);
+
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.session.activeHost, BOS);
+  assert.equal(diag.counters.switches, 1);
+  assert.equal(x.timeoutCalls, 1);
+  assert.equal(hostOf(retry.url), BOS);
+  const seen = {};
+  diag.session.races[0].contenders.forEach((c) => { seen[c.host] = c; });
+  assert.equal(seen[AKAM].sustainedMbps, 16.8);
+  assert.equal(seen[BOS].sustainedMbps, 59.9);
+  assert.ok(seen[BOS].ms > 1400, "and the time it took is still in the report");
+
+  await env.advance(2000);
+  const saved = JSON.parse([...env.store].filter(([k]) => k.startsWith("biliAccelerator.hosts.v1"))[0][1]);
+  assert.ok(saved.hosts[BOS].mbps > 55, "history gets the rate it held");
+  assert.ok(saved.hosts[ALI].mbps > 35, "of the others as well: " + saved.hosts[ALI].mbps);
+});
+
+test("a heavy fragment that is nearly done is left to finish, within a limit", async () => {
+  for (const finishes of [true, false]) {
+    const env = loadEngine({ race: HEAVY_RACE });
+    env.parse(heavyPlayurl());
+    let retry = null;
+    const x = await heavyStart(env, () => { retry = env.playerRequest(akamUrl(FILE), HEAVY_RANGE); });
+    // 32 Mbps from here: at the decision under half of the 12 MB is left, 1.5 s
+    // at that rate, against 1.9 s for all of it from the winner.
+    for (let i = 1; i <= 24; i += 1) {
+      await env.advance(100);
+      x.progress(1000000 + i * 400000);
+      if (env.api.getDiagnostics().counters.switches) break;
+    }
+    assert.equal(env.api.getDiagnostics().session.activeHost, BOS, "the video moves");
+    assert.equal(x.timeoutCalls, undefined, "the fragment stays for now");
+    if (finishes) {
+      await env.advance(1600);
+      x.finish(206, 12000000);
+      await env.advance(5000);
+      assert.equal(x.timeoutCalls, undefined);
+      assert.equal(env.api.getDiagnostics().synthetic.used, 0);
+      assert.equal(hostOf(env.playerRequest(akamUrl(FILE), "17000000-28999999").url), BOS);
+    } else {
+      await env.advance(2500);
+      assert.equal(x.timeoutCalls, 1, "it stopped, and has had as long as starting again takes");
+      assert.equal(hostOf(retry.url), BOS);
+    }
+  }
+});
+
+test("when the slow fragment finishes during a long race, the next one moves", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  // The host is fast enough until near the end of the fragment.
+  const first = env.playerRequest(cosovUrl(FILE), HEAVY_RANGE);
+  for (let i = 1; i <= 29; i += 1) {
+    await env.advance(100);
+    first.progress(i * 400000);   // 32 Mbps
+  }
+  assert.equal(env.fetches.length, 0, "fast enough");
+  for (let i = 0; !env.fetches.length && i < 20; i += 1) {
+    await env.advance(100);
+    first.progress(11600000 + i * 10000);
+  }
+  assert.equal(env.fetches.length, 3, "then it nearly stops");
+  await env.advance(300);
+  first.finish(206, 12000000);
+  let retry = null;
+  const next = "17000000-28999999";
+  const x = env.playerRequest(cosovUrl(FILE), next, () => { retry = env.playerRequest(akamUrl(FILE), next); });
+  assert.equal(hostOf(x.url), COSOV, "the race isn't over");
+  await env.advance(1500);
+  assert.equal(env.api.getDiagnostics().session.activeHost, BOS);
+  assert.equal(first.timeoutCalls, undefined);
+  assert.equal(x.timeoutCalls, 1);
+  assert.equal(hostOf(retry.url), BOS);
+  await env.advance(4000);
+  assert.deepEqual({ ...env.api.getDiagnostics().synthetic }, { used: 1, disabled: false, noRetry: 0 });
+});
+
+test("a host that gets up to speed during a long race keeps the video", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  const x = await heavyStart(env);
+  assert.equal(env.fetches.length, 3);
+  for (let i = 1; i <= 20; i += 1) {
+    await env.advance(100);
+    x.progress(1000000 + i * 540000);   // 43 Mbps
+  }
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.session.races.length, 1);
+  assert.equal(diag.counters.switches, 0, "60 Mbps is not 1.5 times 43");
+  assert.equal(x.timeoutCalls, undefined);
+});
+
+test("a heavy fragment with no first byte gets the short race, and the switch is checked again soon", async () => {
+  const env = loadEngine({ race: { [AKAM]: { ms: 400, status: 206 }, [ALI]: { ms: 1200, status: 206 } } });
+  env.parse(heavyPlayurl());
+  let retry = null;
+  env.playerRequest(cosovUrl(FILE), HEAVY_RANGE, () => { retry = env.playerRequest(akamUrl(FILE), HEAVY_RANGE); });
+  await env.advance(1500);
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI]);
+  assert.equal(env.fetches[0].init.headers.Range, "bytes=5000000-5786431");
+  assert.equal(env.api.getDiagnostics().session.activeHost, AKAM, "the first to answer takes it");
+  // It turns out to hold 12 Mbps, short of what the stream needs.
+  for (let i = 1; i <= 45; i += 1) {
+    await env.advance(100);
+    retry.progress(i * 150000);
+  }
+  assert.ok(env.fetches.length > 2, "the next race starts within 5 s, not after 10");
+  assert.equal(env.fetches[2].init.headers.Range, "bytes=5000000-" + (5000000 + 3 * MIB - 1), "and is a long one");
+});
+
+test("a long race that runs out of time on a host that is delivering doesn't count as its failure", async () => {
+  const slow = { curve: [[1000, MIB / 2], [2000, MIB], [3900, 2 * MIB]] };
+  const env = loadEngine({ race: { [AKAM]: slow, [ALI]: slow, [BOS]: { curve: [] } } });
+  env.parse(heavyPlayurl());
+  await heavyStart(env);
+  await env.advance(4500);
+  const saved = JSON.parse([...env.store].filter(([k]) => k.startsWith("biliAccelerator.hosts.v1"))[0][1]);
+  assert.equal(saved.hosts[ALI].lastFailAt, undefined);
+  assert.ok(saved.hosts[ALI].mbps < 6);
+  assert.ok(saved.hosts[BOS].lastFailAt > 0, "one that sent nothing does");
 });
 
 // A bangumi page fetches the next episode's playurl on an episode change and
@@ -931,6 +1116,55 @@ test("an overdue fetched fragment is raced, ended early, and resumed on the winn
   await env.advance(4000);
   diag = env.api.getDiagnostics();
   assert.equal(diag.synthetic.noRetry, 0, "a resumed range is recognised by where it ends");
+});
+
+test("an overdue fetched fragment of a heavy stream gets the long race", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  await browserReportsTimings(env);
+  let retry = null;
+  const load = env.playerFetchRequest(cosovUrl(FILE), HEAVY_RANGE, () => {
+    retry = env.playerFetchRequest(akamUrl(FILE), HEAVY_RANGE);
+  });
+  await env.advance(50);
+  load.play.answer(206, 12000000);
+  await env.advance(4300);   // 12 MB in 3.7 s would be 1.3 times the bitrate
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI, BOS]);
+  await env.advance(1800);
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.session.activeHost, BOS);
+  assert.equal(diag.session.races[0].stuckAtMost, true);
+  assert.equal(retry.play.host, BOS);
+});
+
+test("a long race still names the fragment's best host when the player gave up on it first", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  await browserReportsTimings(env);
+  for (let i = 0; i < 3; i += 1) {   // 96 Mbps, so the video has no reason to move
+    const done = env.playerFetchRequest(cosovUrl(FILE), (i * 12000000) + "-" + (i * 12000000 + 11999999));
+    await env.advance(40);
+    done.play.answer(206, 12000000);
+    await env.advance(0);
+    await env.advance(960);
+    done.play.finish();
+    await env.advance(200);
+  }
+  env.video.ahead = 1;
+  const range = "36000000-47999999";
+  const load = env.playerFetchRequest(cosovUrl(FILE), range);
+  await env.advance(40);
+  load.play.answer(206, 12000000);
+  await env.advance(0);
+  for (let i = 0; !env.fetches.length && i < 60; i += 1) { await env.advance(100); }
+  assert.equal(env.fetches.length, 3);
+  await env.advance(1000);
+  load.ctl.abort();
+  env.playerFetchRequest(cosovUrl(FILE), range).play.answer(206, 12000000);
+  await env.advance(1200);
+  const race = env.api.getDiagnostics().session.races[0];
+  assert.equal(race.switchTo, null);
+  assert.equal(race.retryOn, BOS, "so the next race isn't held back, and a failure retries there");
 });
 
 test("a race has to beat the most a fetched fragment can have been getting", async () => {
