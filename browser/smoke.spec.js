@@ -128,9 +128,41 @@ test("the panel follows the system theme until one is picked, and keeps the pick
   await expect(word).toHaveCSS("color", LIGHT_INK);
 });
 
-// On some loads the player fetches its fragments, which the script doesn't
-// measure, and only reads a few KB of init segments by XHR.
-test("a player that downloads by fetch gets a chart of its buffer, not a speed of zero", async ({ page }) => {
+// In Bilibili's cdn_fetch experiment the player fetches its fragments. They are
+// timed by the browser's Resource Timing entries, whose delivery and contents
+// for a fetch no stub can vouch for.
+test("fragments the player fetches are measured like the ones it loads by XHR", async ({ page }) => {
+  await badge(page).click();
+  const loads = await page.evaluate(async (url) => [
+    await window.fixture.fetchSegment(url, 0),
+    await window.fixture.fetchSegment(url, 1)
+  ], ISSUED_VIDEO);
+  expect(loads).toEqual([{ bytes: SEGMENT_BYTES, retries: 0 }, { bytes: SEGMENT_BYTES, retries: 0 }]);
+  const session = () => page.evaluate(() => window.BiliAccelerator.getDiagnostics().session);
+  await expect.poll(async () => (await session()).hosts[COSOV]?.requests).toBe(2);
+  const { hosts, loader } = await session();
+  expect(hosts[COSOV]).toMatchObject({ mb: 0.5, errors: 0 });
+  expect(hosts[COSOV].mbps).toBeGreaterThan(0);
+  expect(loader).toEqual({ xhr: 0, fetch: 2, cdnFetch: null });
+  await expect(page.locator("#ba-speed")).not.toHaveClass(/empty/);
+  await expect(page.locator("#ba-spd-unit")).toHaveText("Mbps");
+});
+
+test("a fetched fragment its server never answers is finished by the server that wins the race", async ({ page, site }) => {
+  site.silent.add(COSOV);
+  const load = await page.evaluate((url) => window.fixture.fetchSegment(url), ISSUED_VIDEO);
+  expect(load).toEqual({ bytes: SEGMENT_BYTES, retries: 1 });
+  const diag = await page.evaluate(() => window.BiliAccelerator.getDiagnostics());
+  const [race] = diag.session.races;
+  expect(race).toMatchObject({ trigger: "stuck", from: COSOV, stuckMbps: 0 });
+  expect(diag.session.activeHost).toBe(race.switchTo);
+  expect(new URL(site.segments[site.segments.length - 1]).hostname).toBe(race.switchTo);
+  expect(diag.synthetic).toEqual({ used: 1, disabled: false, noRetry: 0 });
+});
+
+// Nothing is measured where fetches can't be timed; the chart then shows how
+// far ahead the video is buffered.
+test("a player whose downloads can't be measured gets a chart of its buffer, not a speed of zero", async ({ page }) => {
   await badge(page).click();
   await page.evaluate(() => {
     const video = document.querySelector("video");

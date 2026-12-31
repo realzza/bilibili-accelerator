@@ -80,7 +80,7 @@ Regional licensing, a damaged source file, or a fault in your own network.
 
 ## Releases
 
-**v0.6.0**: a new icon, a redesigned panel and seven color themes. The speed curve is colored by server, and the icon fades when nothing needs attention.
+**v0.6.0**: a new icon, a redesigned panel and seven color themes. The speed curve is colored by server, and the icon fades when nothing needs attention. Switching now also works for viewers whose player Bilibili has moved to downloading with fetch.
 
 <details>
 <summary>Earlier versions</summary>

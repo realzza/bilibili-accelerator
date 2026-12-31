@@ -35,6 +35,15 @@
   // A request that fails on the active host sends its retry elsewhere for this
   // long, so taking over routing never disables the player's own failover.
   const AVOID_MS = 3000;
+  // How long a finished fetch waits before it counts. A connection that breaks
+  // mid-body can look finished; the player then asks for the range again at once.
+  const FETCH_SETTLE_MS = 150;
+  // A fetch and its timing entry start within a few ms of each other. A test
+  // of the current server asks for the same URL, later.
+  const TIMING_MATCH_MS = 200;
+  // The player gives a fragment at least 5 s before it times out. It drops one
+  // sooner than that only because it no longer wants it.
+  const PLAYER_TIMEOUT_MS = 4500;
   const MANUAL_SPACING_MS = 10000;
   const VERDICT_NOTE_MS = 12000;
   const MAX_SESSIONS = 4;
@@ -485,6 +494,7 @@
     }
     root.fetch = function patchedFetch(input, init) {
       let args = arguments;
+      let req = null;
       const reqUrl = requestUrlOf(input);
       const isMedia = !!reqUrl && core.hasMediaSignal(reqUrl);
       if (config.enabled && isMedia) {
@@ -497,9 +507,22 @@
             : new Request(swapped, input);
           args = [input, init];
         }
+        try {
+          req = beginFetch(swapped, input, init);
+        } catch (_) {
+          req = null;
+        }
+        if (req && req.ctl) {
+          args = [input, Object.assign({}, init, { signal: req.ctl.signal })];
+        }
       }
 
-      return nativeFetch.apply(this, args).then(function handleResponse(response) {
+      const sent = nativeFetch.apply(this, args);
+      if (req) {
+        sent.then(function (response) { fetchAnswered(req, response); }, function () { fetchFailed(req); })
+          .catch(function () {});
+      }
+      return sent.then(function handleResponse(response) {
         if (!config.enabled) {
           return response;
         }
@@ -509,9 +532,9 @@
 
         // Never clone or consume media bodies here. In particular, Safari may
         // throttle the page-world reader after a tab is backgrounded; teeing the
-        // player's response for the optional speed graph can then interfere with
-        // MSE playback. XHR transfers are still measured below, and fetch-based
-        // playback falls back to the buffer-ahead graph.
+        // player's response to count its bytes can then interfere with MSE
+        // playback. beginFetch() and what follows it measure these transfers
+        // from the outside.
         if (isMedia && isBinary) {
           return response;
         }
@@ -552,12 +575,14 @@
     };
   }
 
-  // The VOD player loads every fragment by XHR: open() rewrites the request
-  // URL, and send() reports the transfer to the speed graph and the routing
-  // engine. Response bodies are left alone. A playurl that arrives by XHR is
-  // read as text by the player's HTTP client (a bundled axios) and handed to
-  // JSON.parse, where patchJsonParse() rewrites it. Nothing on the site reads
-  // one with responseType "json"; a read like that is not covered.
+  // The VOD player loads its init and index segments by XHR, and its fragments
+  // too unless Bilibili's cdn_fetch experiment has it fetch them (see
+  // beginFetch). open() rewrites the request URL, and send() reports the
+  // transfer to the speed graph and the routing engine. Response bodies are
+  // left alone. A playurl that arrives by XHR is read as text by the player's
+  // HTTP client (a bundled axios) and handed to JSON.parse, where
+  // patchJsonParse() rewrites it. Nothing on the site reads one with
+  // responseType "json"; a read like that is not covered.
   function patchXHR() {
     if (!NativeXHR) {
       return;
@@ -756,6 +781,8 @@
       ends: {},              // file -> end of the last completed video range
       hosts: {},
       requested: {},         // "file|start" -> seen, to tell a retry from a first attempt
+      sent: { xhr: 0, fetch: 0 },
+      lastFetch: {},         // kind -> the latest fragment the player fetched
       inflight: [],
       racing: null,
       nextRaceAt: 0,
@@ -827,6 +854,7 @@
     }
   }
 
+  // One media request of the player's: an XHR, or a fetch when `xhr` is null.
   function beginRequest(xhr, meta) {
     const url = meta.finalUrl || meta.url;
     const key = routing.fileKey(url);
@@ -848,29 +876,39 @@
       }
       session.drmCheck = false;
     }
+    const end = range ? range.end : NaN;
     const slot = key + "|" + start;
+    // In one arm of the experiment a fetch that failed is resumed: the retry
+    // starts where the last one stopped, so only the end of its range matches.
+    const endSlot = !xhr && !isNaN(end) ? key + "|-" + end : null;
     const req = {
       xhr,
+      ctl: null,             // for a fetch, what ends it early
+      unmetered: !xhr,       // a fetch reports no progress
       session,
       key,
       kind,
       host: hostOfUrl(url),
       start,
-      end: range && !isNaN(range.end) ? range.end : NaN,
+      end,
       total: range && range.length > 0 ? range.length : NaN,
       startedAt: nowMs(),
       firstByteAt: null,
       loaded: 0,
       samples: [],
-      retry: !!session.requested[slot],
+      retry: !!(session.requested[slot] || (endSlot && session.requested[endSlot])),
       handed: false,
       raced: false,
       aborted: false,
       ended: false
     };
     session.requested[slot] = true;
+    if (endSlot) {
+      session.requested[endSlot] = true;
+    }
+    session.sent[xhr ? "xhr" : "fetch"] += 1;
     const pending = engine.synthetic.pending;
-    if (pending && pending.slot === slot) {
+    if (pending && (pending.slot === slot || (endSlot && pending.endSlot === endSlot))) {
       engine.synthetic.pending = null;
     }
     if (kind === "video") {
@@ -902,17 +940,32 @@
     }
   }
 
-  function endRequest(req, status, loaded) {
-    const session = req.session;
+  function leaveFlight(req) {
     req.ended = true;
-    const index = session.inflight.indexOf(req);
+    const index = req.session.inflight.indexOf(req);
     if (index !== -1) {
-      session.inflight.splice(index, 1);
+      req.session.inflight.splice(index, 1);
     }
+  }
+
+  function noteFailure(req, now) {
+    const session = req.session;
+    hostStats(session, req.host).errors.push(now);
+    session.failed[req.host] = (session.failed[req.host] || 0) + 1;
+    engine.history = routing.recordFailure(engine.history, req.host, Date.now());
+    if (session.active && req.host === session.active) {
+      session.avoid = { host: req.host, until: now + AVOID_MS };
+    }
+  }
+
+  // `at` is when the last byte arrived, if that wasn't just now.
+  function endRequest(req, status, loaded, at) {
+    const session = req.session;
+    leaveFlight(req);
     if (req.handed) {
       return;
     }
-    const now = nowMs();
+    const now = at || nowMs();
     // The player cancels fragments it no longer needs (a seek, a quality
     // change), which says nothing about the host. It also aborts a request
     // that got no first byte within its ~2 s deadline, and that one does.
@@ -923,14 +976,11 @@
     const stats = hostStats(session, req.host);
     stats.requests += 1;
     if (missedDeadline || !((status === 200 || status === 206) && loaded > 0)) {
-      stats.errors.push(now);
-      session.failed[req.host] = (session.failed[req.host] || 0) + 1;
-      engine.history = routing.recordFailure(engine.history, req.host, Date.now());
-      if (session.active && req.host === session.active) {
-        session.avoid = { host: req.host, until: now + AVOID_MS };
-      }
+      req.failed = true;
+      noteFailure(req, now);
       return;
     }
+    req.counted = true;
     stats.bytes += loaded;
     // An init or index segment is a few KB and says nothing about throughput.
     if (loaded >= 128 * 1024) {
@@ -950,6 +1000,174 @@
         session.ends[req.key] = Math.max(session.ends[req.key] == null ? -1 : session.ends[req.key], req.end);
       }
     }
+  }
+
+  // ---- fragments the player fetches ----------------------------------------
+  //
+  // Bilibili's cdn_fetch experiment has the player download its fragments with
+  // fetch() instead of XHR. The body is the player's alone, so a fetch is
+  // measured from the outside: its size from the response headers, its first
+  // byte from when the headers arrive, its last from the browser's Resource
+  // Timing entry. The CDN sends no Timing-Allow-Origin, which hides the sizes
+  // in that entry but not when the response ended.
+
+  const fetched = { waiting: [], observer: null, live: false };
+
+  function watchFetches() {
+    const Observer = root.PerformanceObserver;
+    if (typeof Observer !== "function") {
+      return;
+    }
+    try {
+      fetched.observer = new Observer(function (list) { readTimings(list.getEntries()); });
+      fetched.observer.observe({ type: "resource" });
+    } catch (_) {
+      fetched.observer = null;
+    }
+  }
+
+  // Entries that were recorded but not delivered yet.
+  function pullTimings() {
+    if (fetched.observer && typeof fetched.observer.takeRecords === "function") {
+      readTimings(fetched.observer.takeRecords());
+    }
+  }
+
+  function readTimings(entries) {
+    entries.forEach(function (entry) {
+      fetched.live = true;
+      // Chromium also reports a fetch that failed or was aborted, with status
+      // 0. Those are heard of through the promise and the abort signal.
+      if (!fetched.waiting.length || entry.responseStatus === 0) {
+        return;
+      }
+      const match = fetched.waiting.filter(function (req) {
+        return req.href === entry.name && Math.abs(entry.startTime - req.startedAt) < TIMING_MATCH_MS;
+      })[0];
+      if (match && entry.responseEnd > 0) {
+        match.endedAt = entry.responseEnd;
+        settleFetch(match);
+      }
+    });
+  }
+
+  function stopWaiting(req) {
+    const index = fetched.waiting.indexOf(req);
+    if (index !== -1) {
+      fetched.waiting.splice(index, 1);
+    }
+  }
+
+  function headerOf(input, init, name) {
+    const headers = (init && init.headers) || (input && input.headers);
+    return headers ? new Headers(headers).get(name) : null;
+  }
+
+  function beginFetch(url, input, init) {
+    const range = headerOf(input, init, "range");
+    // On a page with an inline playurl the player warms the cache with eight
+    // small reads before it starts. Nothing waits for those.
+    if (!range || (init && init.cache === "force-cache")) {
+      return null;
+    }
+    const href = new URL(url, root.location.href).href;
+    const req = beginRequest(null, { url: href, finalUrl: href, range });
+    if (!req) {
+      return null;
+    }
+    req.href = href;
+    closeEarlier(req);
+    fetched.waiting.push(req);
+    const signal = (init && init.signal) || (input && input.signal) || null;
+    if (signal && typeof signal.addEventListener === "function") {
+      signal.addEventListener("abort", function () {
+        if (!req.ended) {
+          req.aborted = true;
+          stopWaiting(req);
+          endRequest(req, 0, 0);
+          req.endedAt = nowMs();
+        }
+        if (req.ctl) {
+          req.ctl.abort(signal.reason);
+        }
+      }, { once: true });
+    }
+    // Ending a stuck fragment takes a signal of our own; the player's still
+    // works through it.
+    if (req.kind === "video" && autoRouting() && typeof AbortController === "function" &&
+        !(signal && signal.aborted)) {
+      req.ctl = new AbortController();
+    }
+    return req;
+  }
+
+  // The player loads one fragment of a kind at a time, so a new request closes
+  // the one before it. Asking for the same range again means that one failed,
+  // even if it looked finished: a connection that breaks mid-body has an
+  // ordinary timing entry in Chromium and none in WebKit, and the player's own
+  // timeout looks like any other abort, only later than a seek's. Otherwise an
+  // earlier request that was never reported finished is dropped uncounted.
+  function closeEarlier(req) {
+    pullTimings();
+    const last = req.session.lastFetch[req.kind];
+    req.session.lastFetch[req.kind] = req;
+    if (!last || last.handed || last.failed || last.counted) {
+      return;
+    }
+    const now = nowMs();
+    const again = last.key === req.key && (last.start === req.start || last.end === req.end) &&
+      !(last.aborted && last.endedAt - last.startedAt < PLAYER_TIMEOUT_MS);
+    if (again && now - (last.endedAt || now) < RETRY_WINDOW_MS) {
+      clearTimeout(last.settling);
+      stopWaiting(last);
+      leaveFlight(last);
+      last.failed = true;
+      hostStats(last.session, last.host).requests += 1;
+      noteFailure(last, now);
+    } else if (!last.ended) {
+      stopWaiting(last);
+      leaveFlight(last);
+    }
+  }
+
+  function fetchAnswered(req, response) {
+    if (req.ended) {
+      return;
+    }
+    req.status = response.status;
+    if (req.status !== 200 && req.status !== 206) {
+      stopWaiting(req);
+      endRequest(req, req.status, 0);
+      return;
+    }
+    req.firstByteAt = nowMs();
+    const size = Number(response.headers && response.headers.get("content-length"));
+    req.size = size > 0 ? size : req.total;
+    if (req.endedAt) {
+      settleFetch(req);
+    }
+  }
+
+  // No answer at all. An abort has already ended the request by now.
+  function fetchFailed(req) {
+    if (!req.ended) {
+      stopWaiting(req);
+      endRequest(req, 0, 0);
+    }
+  }
+
+  function settleFetch(req) {
+    if (!req.status || req.ended) {
+      return;
+    }
+    stopWaiting(req);
+    leaveFlight(req);
+    req.settling = setTimeout(function () {
+      if (req.size > 0) {
+        recordTransfer(req.startedAt, req.endedAt, req.size);
+        endRequest(req, req.status, req.size, req.endedAt);
+      }
+    }, FETCH_SETTLE_MS);
   }
 
   // A transfer that overlapped a hidden period measured the browser's
@@ -1012,6 +1230,7 @@
   }
 
   function engineTick() {
+    pullTimings();
     const now = nowMs();
     const pending = engine.synthetic.pending;
     if (pending && now > pending.deadline) {
@@ -1033,13 +1252,18 @@
           bufferAheadS: bufferAhead(),
           // Only requests on the host the video is on say anything about it. A
           // retry sent elsewhere for a moment is left to the player's own timeouts.
+          // An answered fetch is judged by the time it has taken. That needs a
+          // browser that has been seen to report when requests finish, or one
+          // that is long done would look overdue, and a tab that was visible
+          // throughout, or the browser's throttling would look like the host's.
           inflight: session.inflight.filter(function (r) {
-            return r.kind === "video" && !r.handed && !r.raced && r.host === host;
+            return r.kind === "video" && !r.handed && !r.raced && r.host === host &&
+              (!r.unmetered || !r.firstByteAt || (fetched.live && !overlapsHidden(r.startedAt, now)));
           })
             .map(function (r) {
               return {
                 total: r.total, loaded: r.loaded, startedAt: r.startedAt, firstByteAt: r.firstByteAt,
-                rateBps: routing.recentRate(r.samples, now, 1000), ref: r
+                unmetered: r.unmetered, rateBps: routing.recentRate(r.samples, now, 1000), ref: r
               };
             }),
           estimateBps: stats.est.estimate(),
@@ -1098,8 +1322,10 @@
     });
     let currentRate = 0;
     if (trigger !== "errors") {
-      currentRate = stuckReq
-        ? (stuckReq.loaded > 0 ? 8000 * stuckReq.loaded / Math.max(1, now - stuckReq.startedAt) : 0)
+      // A manual test in the middle of a fetch goes by the host's record: that
+      // the fragment isn't done yet says little about the host.
+      currentRate = stuckReq && !(trigger === "manual" && stuckReq.unmetered)
+        ? routing.inflightRate(stuckReq, now)
         : (hostStats(session, current).est.estimate() || 0);
     }
     const contenders = challengers.map(function (host) { return { host, url: routing.urlFor(rep, host) }; })
@@ -1282,6 +1508,12 @@
     const wall = Date.now();
     const now = nowMs();
     learnFromRace(session, results, false);
+    if (trigger === "stuck" && stuckReq && stuckReq.unmetered) {
+      // The race took time too. A fetch still unfinished has been slower than
+      // it looked at the start; one that finished meanwhile has a real rate.
+      pullTimings();
+      currentRate = routing.inflightRate(stuckReq, stuckReq.endedAt || now);
+    }
     const challengers = results.filter(function (r) { return !r.incumbent; });
     const incumbent = results.filter(function (r) { return r.incumbent && r.ok; })[0];
     let baseRate = incumbent ? incumbent.bytes * 8000 / Math.max(1, incumbent.ms) : currentRate;
@@ -1308,6 +1540,8 @@
       from: current,
       currentMbps: round1(baseRate / 1e6),
       stuckMbps: trigger === "stuck" ? round1(currentRate / 1e6) : undefined,
+      // For a fetch that was answered, the most it can have been getting.
+      stuckAtMost: (trigger === "stuck" && stuckReq && stuckReq.unmetered && !!stuckReq.firstByteAt) || undefined,
       contenders: results.map(function (r) {
         return {
           host: r.host, ok: r.ok, ms: Math.round(r.ms), kb: Math.round(r.bytes / 1024),
@@ -1374,11 +1608,34 @@
   // routed to the host that just won. A native abort() alone won't do: the
   // loader takes an abort as deliberate and would run both its abort path and,
   // through onloadend, its retry path.
+  //
+  // A fetch is simpler. Aborting it through our own signal makes the player's
+  // fetch() or read() reject while the player's signal stays quiet, and its
+  // loader takes that for a network error and retries at once. In the arm of
+  // the experiment that resumes, it keeps what it had received.
   function handTimeout(req) {
     const xhr = req.xhr;
+    pullTimings();
     // A race can outlast the request: the player's own timeout may have ended
     // it already, and after abort() readyState reads 0, not 4.
-    if (engine.synthetic.disabled || req.retry || req.handed || req.ended || !xhr || xhr.readyState === 4) {
+    if (engine.synthetic.disabled || req.retry || req.handed || req.ended) {
+      return false;
+    }
+    const pending = {
+      slot: req.key + "|" + req.start,
+      endSlot: req.key + "|-" + req.end,
+      deadline: nowMs() + RETRY_WINDOW_MS
+    };
+    if (req.ctl) {
+      req.handed = true;
+      stopWaiting(req);
+      leaveFlight(req);
+      engine.synthetic.used += 1;
+      engine.synthetic.pending = pending;
+      req.ctl.abort();
+      return true;
+    }
+    if (!xhr || xhr.readyState === 4) {
       return false;
     }
     const onTimeout = xhr.ontimeout;
@@ -1396,7 +1653,7 @@
     xhr.onreadystatechange = null;
     try { xhr.abort(); } catch (_) {}
     engine.synthetic.used += 1;
-    engine.synthetic.pending = { slot: req.key + "|" + req.start, deadline: nowMs() + RETRY_WINDOW_MS };
+    engine.synthetic.pending = pending;
     try { onTimeout.call(xhr, progressEvent("timeout")); } catch (_) {}
     try { onEnd.call(xhr, progressEvent("loadend")); } catch (_) {}
     return true;
@@ -1580,11 +1837,19 @@
       activeHost: session.active,
       bufferS: round1(bufferAhead()),
       stalls: session.stalls,
+      loader: { xhr: session.sent.xhr, fetch: session.sent.fetch, cdnFetch: cdnFetchGroup() },
       hosts,
       issued,
       races: session.races.slice(),
       switches: session.switches.slice()
     };
+  }
+
+  // Which arm of Bilibili's cdn_fetch experiment this viewer is in: "2" fetches
+  // fragments, "3" also resumes them, anything else is XHR.
+  function cdnFetchGroup() {
+    const group = root.webAbTest && root.webAbTest.cdn_fetch;
+    return /^\d{1,3}$/.test(String(group)) ? String(group) : null;
   }
 
   function buildDiagnostics() {
@@ -1652,17 +1917,17 @@
   }
 
   // Record one completed media transfer for the active-throughput window. Bytes
-  // are measured at the XHR layer rather than via Resource Timing, because
-  // Bilibili's media CDN omits Timing-Allow-Origin and would report 0
-  // transferSize. Fetch media bodies stay completely untouched; the graph falls
-  // back to buffer health when the player uses fetch.
+  // come from the XHR, or from the response headers of a fetch, and not from
+  // Resource Timing: Bilibili's media CDN omits Timing-Allow-Origin, so it
+  // would report 0. Where fetches can't be timed the chart falls back to
+  // buffer health.
   function recordTransfer(start, end, bytes) {
     if (!(bytes > 0)) {
       return;
     }
-    // On some page loads the player fetches its fragments and only reads the
-    // init and index segments, a few KB each, by XHR. Those don't make the
-    // chart useful, so they don't count as having seen the download.
+    // When the player fetches its fragments, it still reads the init and index
+    // segments, a few KB each, by XHR. Those don't make the chart useful, so
+    // they don't count as having seen the download.
     if (bytes >= FRAGMENT_BYTES) {
       speed.sawBytes = true;
     }
@@ -1760,8 +2025,8 @@
       speed.runs.shift();
     }
 
-    // If playback is clearly advancing but no fragment goes through an XHR,
-    // chart how far ahead the video is buffered instead.
+    // If playback is clearly advancing but no fragment has been measured, chart
+    // how far ahead the video is buffered instead.
     if (playing) {
       speed.activeTicks += 1;
     }
@@ -3230,6 +3495,7 @@
 
   dropLegacyRankings();
   patchJsonParse();
+  watchFetches();
   patchFetch();
   patchXHR();
   patchGlobalPlayInfo("__playinfo__");

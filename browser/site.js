@@ -95,7 +95,8 @@ function pageHtml() {
     playinfo: JSON.stringify(playurl(CID)).replace(/</g, "\\u003c"),
     playurl: PLAYURL,
     playview: PLAYVIEW,
-    lastByte: SEGMENT_BYTES - 1
+    lastByte: SEGMENT_BYTES - 1,
+    segmentBytes: SEGMENT_BYTES
   };
   return fs.readFileSync(path.join(__dirname, "video.html"), "utf8")
     .replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]);
@@ -146,6 +147,9 @@ function answer(route, site) {
       });
     }
     site.segments.push(request.url());
+    if (site.silent.has(url.hostname)) {
+      return undefined; // connected, and never an answer
+    }
     return route.fulfill({
       status: 206,
       contentType: "video/mp4",
@@ -162,7 +166,7 @@ function answer(route, site) {
 // fixture, whatever else it checked.
 const test = base.extend({
   site: [async ({ context, page }, use) => {
-    const site = { segments: [], stray: [], errors: [] };
+    const site = { segments: [], silent: new Set(), stray: [], errors: [] };
     await context.addInitScript({ path: USERSCRIPT });
     await context.route("**/*", (route) => answer(route, site));
     page.on("pageerror", (error) => site.errors.push(String(error)));

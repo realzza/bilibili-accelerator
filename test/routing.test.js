@@ -187,6 +187,19 @@ test("a slow fragment is stuck when it will outlast the buffer", () => {
   assert.equal(routing.stuckVerdict(init, 5000, 3.75e6, 0), null, "init and index requests are ignored");
 });
 
+test("a fetched fragment is stuck when it has taken too long for its size", () => {
+  // 1.5 MB on a 3.75 Mbps stream: at 1.3x it would be done in 2.46 s.
+  const req = { total: 1500000, loaded: 0, startedAt: 0, firstByteAt: 100, unmetered: true };
+  assert.equal(routing.stuckVerdict(req, 2400, 3.75e6, 0), null, "it may still be coming fast enough");
+  const late = routing.stuckVerdict(req, 2500, 3.75e6, 0);
+  assert.equal(late.reason, "overdue-fragment");
+  assert.equal(late.rateBps, 4.8e6, "the most it can have been getting");
+  assert.equal(routing.stuckVerdict(req, 2500, 3.75e6, 20), null, "20 s of buffer gives it time");
+  const waiting = Object.assign({}, req, { firstByteAt: null });
+  assert.equal(routing.stuckVerdict(waiting, 1000, 3.75e6, 0).reason, "no-first-byte");
+  assert.equal(routing.inflightRate(waiting, 1000), 0, "an unanswered fetch is getting nothing");
+});
+
 test("evaluate: errors first, then a stuck fragment, then a sustained shortfall", () => {
   const base = { now: 10000, requiredBps: 3.75e6, bufferAheadS: 10, inflight: [],
     estimateBps: 20e6, measuredBytes: 8e6, measuredMs: 10000, recentErrors: 0 };

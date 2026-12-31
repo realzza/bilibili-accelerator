@@ -330,8 +330,21 @@
 
   // ---- when to act ----------------------------------------------------------
 
+  // What a request in flight has been getting. A fetch reports no progress
+  // (`unmetered`), but one that has been answered and isn't finished has
+  // received less than the whole fragment, which puts a ceiling on its rate.
+  // The ceiling is what a challenger has to beat, so a race against a fetch
+  // errs toward leaving the video where it is.
+  function inflightRate(req, now) {
+    const elapsed = Math.max(1, now - req.startedAt);
+    if (req.unmetered) {
+      return req.firstByteAt && req.total > 0 ? 8000 * req.total / elapsed : 0;
+    }
+    return req.loaded > 0 ? 8000 * req.loaded / elapsed : 0;
+  }
+
   // A fragment request in flight, judged against the buffer it has to beat.
-  //   req: { total, loaded, startedAt, firstByteAt, rateBps }
+  //   req: { total, loaded, startedAt, firstByteAt, rateBps, unmetered }
   function stuckVerdict(req, now, requiredBps, bufferAheadS) {
     if (!req || !(req.total >= STUCK_MIN_FRAGMENT_BYTES) || !(requiredBps > 0)) {
       return null;
@@ -341,6 +354,17 @@
       const waited = now - req.startedAt;
       if (waited >= STUCK_NO_FIRST_BYTE_MS && bufferAheadS < STUCK_URGENT_BUFFER_S) {
         return { reason: "no-first-byte", waitedMs: waited };
+      }
+      return null;
+    }
+    if (req.unmetered) {
+      // How much is left isn't known. The best guess for the time it still
+      // needs is the time it has already taken.
+      const elapsed = now - req.startedAt;
+      const ceiling = inflightRate(req, now);
+      if (ceiling < STUCK_RATE_FACTOR * requiredBps && elapsed > STUCK_MIN_REMAINING_MS &&
+          elapsed > bufferMs - STUCK_MARGIN_MS) {
+        return { reason: "overdue-fragment", rateBps: ceiling, remainingMs: elapsed };
       }
       return null;
     }
@@ -598,6 +622,7 @@
     candidatesFor,
     createEstimator,
     recentRate,
+    inflightRate,
     stuckVerdict,
     evaluate,
     pickChallengers,
