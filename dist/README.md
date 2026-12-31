@@ -13,7 +13,7 @@ Bilibili Accelerator 会测量视频的实际下载速度。速度跟不上播�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-zh-dark.png">
-    <img src="docs/assets/panel-zh-light.png" alt="面板显示播放流畅、已切换到大陆线路，以及切换前后的下载速度" width="380">
+    <img src="docs/assets/panel-zh-light.png" alt="面板显示播放流畅、已切换到大陆线路，以及切换前后的下载速度" width="378">
   </picture>
   <br><sub>控制面板，画面中的速度为演示数据</sub>
 </p>

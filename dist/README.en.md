@@ -13,7 +13,7 @@ Bilibili Accelerator measures how fast the video is actually downloading. If tha
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-en-dark.png">
-    <img src="docs/assets/panel-en-light.png" alt="The panel, showing smooth playback, a switch to a mainland server and the download speed before and after it" width="380">
+    <img src="docs/assets/panel-en-light.png" alt="The panel, showing smooth playback, a switch to a mainland server and the download speed before and after it" width="378">
   </picture>
   <br><sub>The control panel, with demo speeds</sub>
 </p>

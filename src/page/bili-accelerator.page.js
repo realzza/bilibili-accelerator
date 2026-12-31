@@ -131,7 +131,7 @@
   // The offset puts the upright edge on a whole pixel.
   const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(-.56 -1.6) scale(1.8)\">" +
     "<pattern id=\"ba-bands\" patternUnits=\"userSpaceOnUse\" width=\"24\" height=\"24\">" +
-    "<path class=\"ba-wave\" d=\"M0 0h24v24H0z\"/><path class=\"ba-up\" d=\"" + themes.MARK.above + "\"/>" +
+    "<path class=\"ba-wave\" d=\"" + themes.MARK.wave + "\"/><path class=\"ba-up\" d=\"" + themes.MARK.above + "\"/>" +
     "<path class=\"ba-down\" d=\"" + themes.MARK.below + "\"/></pattern><path fill=\"url(#ba-bands)\" d=\"" + themes.MARK.outline + "\"/></g></svg>";
 
   const CHEVRON = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='COLOR' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
