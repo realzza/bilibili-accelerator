@@ -15,14 +15,19 @@
   // server that keeps up and the lower one for a server that doesn't, and the
   // panel uses the theme's two colours in the same sense.
 
-  // Paths in a 24-unit box. `wave` fills the cut on the badge. It lies under
-  // the two pieces and ends flush with the button's edge. Beneath the pieces it
-  // keeps half a unit away from that edge, or its colour would fringe them.
-  // docs/assets/logo.svg holds the full-size drawing.
+  // Paths in a 24-unit box. docs/assets/logo.svg holds the full-size drawing.
+  //
+  // The badge fills the cut with a colour. It is one shape, `outline`, filled
+  // with the wave's colour and, on top, `above` and `below`, which run past it on
+  // every side. Its edge is then drawn once, whatever the colour next to it.
+  // Clipping the colours instead antialiases the edge once for each and thickens
+  // it where two of them meet.
   const MARK = Object.freeze({
     up: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L14.06 7.29A.42 .42 0 0 1 14.22 7.87L14.09 8.08A3.03 3.03 0 0 1 11.57 9.6A5.08 5.08 0 0 0 7.44 11.98A3.03 3.03 0 0 1 4.87 13.41L4.62 13.41A.42 .42 0 0 1 4.2 12.99Z",
     down: "M4.2 15.88A.42 .42 0 0 1 4.62 15.46L4.87 15.46A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L15.99 8.89A.42 .42 0 0 1 16.57 8.74L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
-    wave: "M4.2 12.99L4.7 12.3L13.5 7.55L14.06 7.29L16.57 8.74L16.4 9.3L11.6 13.8L4.7 16.9L4.2 15.88Z"
+    outline: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
+    above: "M-6 13.41H4.87A3.03 3.03 0 0 0 7.44 11.98A5.08 5.08 0 0 1 11.57 9.6A3.03 3.03 0 0 0 14.09 8.08L19 -.42V-6H-6Z",
+    below: "M-6 15.46H4.87A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L21.4 -.47H30V30H-6Z"
   });
 
   // Pairs are [light panel, dark panel].

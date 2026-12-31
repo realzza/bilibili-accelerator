@@ -266,7 +266,7 @@ test("an accent from an earlier version shows as the theme that replaced it", as
   const wine = colors.getByRole("button", { name: "Wine and rose" });
   await wine.click();
   await expect(wine).toHaveAttribute("aria-pressed", "true");
-  expect(await badge(page).locator("path").evaluateAll((paths) => paths.map((path) => getComputedStyle(path).fill)))
+  expect(await badge(page).locator("path[class]").evaluateAll((paths) => paths.map((path) => getComputedStyle(path).fill)))
     .toEqual(["rgb(255, 230, 237)", "rgb(122, 21, 55)", "rgb(229, 95, 135)"]);
 });
 

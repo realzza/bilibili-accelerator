@@ -1481,14 +1481,19 @@
   // server that keeps up and the lower one for a server that doesn't, and the
   // panel uses the theme's two colours in the same sense.
 
-  // Paths in a 24-unit box. `wave` fills the cut on the badge. It lies under
-  // the two pieces and ends flush with the button's edge. Beneath the pieces it
-  // keeps half a unit away from that edge, or its colour would fringe them.
-  // docs/assets/logo.svg holds the full-size drawing.
+  // Paths in a 24-unit box. docs/assets/logo.svg holds the full-size drawing.
+  //
+  // The badge fills the cut with a colour. It is one shape, `outline`, filled
+  // with the wave's colour and, on top, `above` and `below`, which run past it on
+  // every side. Its edge is then drawn once, whatever the colour next to it.
+  // Clipping the colours instead antialiases the edge once for each and thickens
+  // it where two of them meet.
   const MARK = Object.freeze({
     up: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L14.06 7.29A.42 .42 0 0 1 14.22 7.87L14.09 8.08A3.03 3.03 0 0 1 11.57 9.6A5.08 5.08 0 0 0 7.44 11.98A3.03 3.03 0 0 1 4.87 13.41L4.62 13.41A.42 .42 0 0 1 4.2 12.99Z",
     down: "M4.2 15.88A.42 .42 0 0 1 4.62 15.46L4.87 15.46A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L15.99 8.89A.42 .42 0 0 1 16.57 8.74L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
-    wave: "M4.2 12.99L4.7 12.3L13.5 7.55L14.06 7.29L16.57 8.74L16.4 9.3L11.6 13.8L4.7 16.9L4.2 15.88Z"
+    outline: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
+    above: "M-6 13.41H4.87A3.03 3.03 0 0 0 7.44 11.98A5.08 5.08 0 0 1 11.57 9.6A3.03 3.03 0 0 0 14.09 8.08L19 -.42V-6H-6Z",
+    below: "M-6 15.46H4.87A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L21.4 -.47H30V30H-6Z"
   });
 
   // Pairs are [light panel, dark panel].
@@ -1679,8 +1684,11 @@
   const MARK_PIECES = "<path class=\"ba-up\" d=\"" + themes.MARK.up + "\"/>" +
     "<path class=\"ba-down\" d=\"" + themes.MARK.down + "\"/>";
   // The mark 1.8 times larger inside the 40px badge, its cut filled with a wave.
-  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(-.9 -1.6) scale(1.8)\">" +
-    "<path class=\"ba-wave\" d=\"" + themes.MARK.wave + "\"/>" + MARK_PIECES + "</g></svg>";
+  // The offset puts the upright edge on a whole pixel.
+  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(-.56 -1.6) scale(1.8)\">" +
+    "<pattern id=\"ba-bands\" patternUnits=\"userSpaceOnUse\" width=\"24\" height=\"24\">" +
+    "<path class=\"ba-wave\" d=\"M0 0h24v24H0z\"/><path class=\"ba-up\" d=\"" + themes.MARK.above + "\"/>" +
+    "<path class=\"ba-down\" d=\"" + themes.MARK.below + "\"/></pattern><path fill=\"url(#ba-bands)\" d=\"" + themes.MARK.outline + "\"/></g></svg>";
 
   const CHEVRON = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='COLOR' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
 
@@ -4649,7 +4657,7 @@
       ".ba-toggle svg{display:block;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 0 .6px rgba(0,0,0,.35)) drop-shadow(0 1px 3px rgba(0,0,0,.35))}",
       ".ba-up{fill:var(--ba-up)}.ba-down{fill:var(--ba-down)}",
       ".ba-toggle .ba-up{fill:var(--ba-badge-up)}.ba-toggle .ba-down{fill:var(--ba-badge-down)}",
-      ".ba-wave{fill:var(--ba-badge-wave);transform-origin:9px 12.14px}",
+      ".ba-wave{fill:var(--ba-badge-wave)}",
       // Off, and live pages, which the engine leaves alone: the same shape in
       // grey, so it can't pass for a badge that is working.
       ".ba-toggle.ba-off .ba-up,.ba-toggle.ba-off .ba-down{fill:#8693a0}.ba-toggle.ba-off .ba-wave{fill:var(--ba-badge-off)}",
@@ -4658,12 +4666,10 @@
       ".ba-toggle.ba-testing:before{content:'';position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(transparent 30%,var(--ba-fast));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:ba-spin 1s linear infinite}",
       ".ba-toggle.ba-warn:after{content:'';position:absolute;right:3px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--ba-badge-warn);box-shadow:0 0 0 2px var(--ba-badge-off)}",
       // The video moved to another server: the two pieces part and close once.
-      // The wave stretches across the cut by as much as they move, 3.3 units on
-      // 2.5, so its ends stay flush with both of them all the way.
-      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-wave{animation:ba-part-wave .62s cubic-bezier(.3,.9,.3,1)}",
+      // On the badge they do it inside the outline, so it keeps its shape.
+      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}",
       "@keyframes ba-part-up{38%{transform:translate(-1.1px,-1.9px)}}",
       "@keyframes ba-part-down{38%{transform:translate(.55px,.95px)}}",
-      "@keyframes ba-part-wave{0%,to{transform:rotate(-30deg) scaleY(1) rotate(30deg)}38%{transform:rotate(-30deg) scaleY(2.318) rotate(30deg)}}",
       // Hidden by visibility, so it can fade and still can't be reached by the
       // pointer or by Tab while it is closed.
       ".ba-panel{display:flex;visibility:hidden;opacity:0;transform:translateY(8px) scale(.94);transform-origin:calc(100% - 20px) calc(100% + 28px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s .12s;flex-direction:column;position:absolute;right:0;bottom:50px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);border-radius:16px;background:var(--ba-surface);box-shadow:var(--ba-shadow);overflow:hidden;line-height:1.4}",
