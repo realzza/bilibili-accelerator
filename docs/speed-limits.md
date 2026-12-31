@@ -249,7 +249,7 @@ Measured 16:06–16:21 PST (08:06–08:21 Beijing) at 20 Mbps, in turns with the
 | Chromium, `fetch`: time stalled | 15 and 10 s | none in four runs |
 | WebKit, XHR: time stalled | 10 and 10 s | none in two runs |
 
-The start is about 1.5 s slower than the prototype's 4.9 s. Most of these files were assigned to Akamai, which delivers the first fragment at 13–20 Mbps, so it is nearly complete when the race ends. Most of the earlier ones were on `mirrorcosov`, which is slow enough that the fragment is worth starting again.
+The start is slower than the prototype's 4.9 s, and it depends on the assigned host: 5.3 to 6.5 s on files assigned to `mirrorcosov`, as all of the prototype's were, and 6.8 and 7.6 s on files assigned to Akamai. Akamai delivers the first fragment at 13–20 Mbps, so it is nearly complete when the race ends.
 
 ## Not measured
 
