@@ -212,16 +212,22 @@ test("the candidate pool spans both the overseas and mainland tiers", () => {
   // Auto-selection can only ever pick a host that is in this pool, so both
   // tiers have to be present: overseas viewers measured the *ov mirrors 4-9x
   // faster, while a viewer in Tokyo (issue #26) probed upos-sz-mirrorcos as
-  // their fastest host. Neither tier may be assumed away — the probe decides.
+  // their fastest host. Neither tier may be assumed away — the race decides.
   ["upos-sz-mirrorcosov.bilivideo.com",
-   "upos-sz-mirroraliov.bilivideo.com",
-   "upos-sz-mirrorhwov.bilivideo.com",
    "upos-sz-mirrorcos.bilivideo.com",
    "upos-sz-mirrorali.bilivideo.com",
-   "upos-sz-mirrorhw.bilivideo.com",
+   "upos-sz-mirrorbos.bilivideo.com",
+   "upos-sz-mirror08c.bilivideo.com",
    "upos-tf-all-hw.bilivideo.com",
    "upos-tf-all-tx.bilivideo.com"].forEach((host) => {
     assert.ok(core.CANDIDATE_POOL.includes(host), host + " must be a candidate");
+  });
+});
+
+test("no candidate is a host the rewriter itself treats as PCDN", () => {
+  core.CANDIDATE_POOL.forEach((host) => {
+    const url = "https://" + host + "/upgcxcode/v.m4s?a=1";
+    assert.equal(core.rewriteUrlDetail(url, {}).changed, false, host + " would be rewritten on the way to it");
   });
 });
 
@@ -275,7 +281,28 @@ test("a saved auto config drops the host 0.4.x rotation left in it", () => {
   });
   assert.equal(cfg.pcdnHost, core.DEFAULT_CONFIG.pcdnHost);
   assert.equal(cfg.mode, "force", "the saved mode stays; it applies again under fixed selection");
-  assert.equal(cfg.schemaVersion, 4);
+  assert.equal(cfg.schemaVersion, core.SCHEMA_VERSION);
+});
+
+test("a saved v4 config gets the current pool, and auto drops a retired host", () => {
+  const v4 = {
+    schemaVersion: 4,
+    selection: "auto",
+    accent: "forest",
+    stallRecovery: false,
+    pcdnHost: "upos-sz-mirroraliov.bilivideo.com",
+    candidatePool: ["upos-sz-mirroraliov.bilivideo.com", "upos-sz-mirrorhwov.bilivideo.com", "upos-sz-mirrorhw.bilivideo.com"]
+  };
+  const cfg = core.normalizeConfig(v4);
+  assert.deepEqual(cfg.candidatePool, core.CANDIDATE_POOL.slice());
+  assert.equal(cfg.pcdnHost, core.DEFAULT_CONFIG.pcdnHost);
+  assert.equal(cfg.accent, "forest", "the other settings stay");
+  assert.equal(cfg.stallRecovery, false);
+
+  assert.equal(core.normalizeConfig(Object.assign({}, v4, { selection: "fixed" })).pcdnHost,
+    "upos-sz-mirroraliov.bilivideo.com", "a server the viewer picked stays");
+  assert.equal(core.normalizeConfig(Object.assign({}, v4, { pcdnHost: "upos-sz-mirrorcos.bilivideo.com" })).pcdnHost,
+    "upos-sz-mirrorcos.bilivideo.com", "and so does one that still serves");
 });
 
 test("a partial config without a version keeps the host it names", () => {

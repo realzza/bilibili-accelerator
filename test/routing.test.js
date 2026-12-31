@@ -259,6 +259,76 @@ test("pickChallengers skips failed hosts, rates recent failures low and explores
   assert.equal(new Set(explored).size, 2);
 });
 
+test("pickChallengers takes a third host for a long race, and explores on the last pick only", () => {
+  const history = { hosts: { [HW]: { mbps: 20, n: 5, at: 0 }, [ALI]: { mbps: 9, n: 5, at: 0 }, [TFHW]: { mbps: 14, n: 5, at: 0 } } };
+  const input = {
+    candidates: [COSOV, AKAM, HW, ALI, TFHW], current: COSOV, issued: [COSOV, AKAM],
+    measured: {}, failed: {}, lost: {}, history, now: 1000, count: 3, random: () => 0.99
+  };
+  assert.deepEqual(routing.pickChallengers(input), [AKAM, HW, TFHW]);
+  assert.deepEqual(routing.pickChallengers(Object.assign({}, input, { random: () => 0.1 })), [AKAM, HW, ALI]);
+});
+
+test("racePlan: only a heavy stream on a host that is delivering gets the long race", () => {
+  const MIB = 1024 * 1024;
+  const plan = (o) => routing.racePlan(Object.assign({ requiredBps: 20e6, silent: false, available: 12 * MIB }, o));
+  assert.deepEqual(plan({}), { heavy: true, long: true, bytes: 3 * MIB, challengers: 3 });
+  assert.equal(plan({ available: NaN }).bytes, 3 * MIB, "no fragment in flight");
+  assert.deepEqual(plan({ requiredBps: 8e6 }), { heavy: false, long: false, bytes: 768 * 1024, challengers: 2 });
+  assert.deepEqual(plan({ silent: true }), { heavy: true, long: false, bytes: 768 * 1024, challengers: 2 },
+    "a request with no bytes yet can't wait for it");
+  assert.equal(plan({ available: 2.5 * MIB }).bytes, 2.5 * MIB);
+  assert.equal(plan({ available: 1.5 * MIB }).long, false, "too little left to see past the ramp");
+  assert.equal(plan({ available: 200000 }).bytes, 200000);
+});
+
+test("a long race goes by what each host holds after its first megabyte", () => {
+  const MIB = 1024 * 1024;
+  const run = (points) => {
+    const r = { ok: false, bytes: 0, ms: 0 };
+    points.forEach(([ms, bytes]) => routing.noteRaceBytes(r, bytes, ms));
+    return r;
+  };
+  // Near and steady at 17 Mbps: all 3 MB in 1.5 s.
+  const near = Object.assign(run([[100, 100000], [500, MIB], [1500, 3 * MIB]]), { host: AKAM, ok: true });
+  // Far: 1.2 s for the first megabyte, 60 Mbps after it, not finished yet.
+  const far = Object.assign(run([[700, 100000], [1200, MIB], [1400, 2.5 * MIB]]), { host: ALI });
+  const silent = Object.assign(run([]), { host: HW });
+  assert.equal(Math.round(near.sustainedBps / 1e6), 17);
+  assert.equal(Math.round(far.sustainedBps / 1e6), 63);
+  assert.equal(run([[100, MIB], [120, MIB + 100000]]).sustainedBps, undefined, "too few bytes to tell");
+
+  const judged = routing.sustainedResults([near, far, silent], 3 * MIB);
+  const v = routing.raceVerdict(judged, 12e6, 3 * MIB);
+  assert.equal(v.winner, ALI);
+  assert.equal(v.runnerUp, AKAM);
+  assert.equal(v.switchTo, ALI);
+  assert.equal(routing.raceVerdict(judged, 50e6, 3 * MIB).switchTo, null, "the 1.5x margin applies to the same rate");
+  assert.equal(far.ok, false, "the race's own results are left as they were");
+
+  const whole = routing.sustainedResults([{ host: ALI, ok: true, bytes: 3 * MIB, ms: 1000 }], 3 * MIB)[0];
+  assert.equal(whole.ms, 1000, "a body that can't be read in pieces counts by its average");
+});
+
+test("heldRate counts a pause, recentRate doesn't", () => {
+  const samples = [[0, 0], [500, 1e6], [1000, 3e6], [1500, 5e6]];
+  assert.equal(routing.heldRate(samples, 1500, 1000), 32e6);
+  assert.equal(routing.heldRate(samples, 3500, 1000), 0, "nothing for two seconds");
+  assert.equal(routing.recentRate(samples, 3500, 1000), 5e6 * 8000 / 1500);
+  assert.equal(routing.heldRate([], 1000, 1000), 0);
+});
+
+test("a fragment stays where it is while finishing beats starting again", () => {
+  const req = { total: 12e6, loaded: 10e6, startedAt: 0 };
+  assert.equal(routing.graceInFlight(req, 5000, 16e6, 60e6), 1900, "1 s to go against 1.9 s for all of it");
+  assert.equal(routing.graceInFlight(Object.assign({}, req, { loaded: 4e6 }), 5000, 16e6, 60e6), 0);
+  assert.equal(routing.graceInFlight(req, 5000, 0, 60e6), 0, "it has stopped");
+  assert.equal(routing.graceInFlight(req, 5000, 16e6, 0), 0, "there is no winner");
+  const fetched = { total: 12e6, loaded: 0, startedAt: 0, unmetered: true };
+  assert.equal(routing.graceInFlight(fetched, 4000, 24e6, 60e6), 0, "a fetch may need as long again as it has taken");
+  assert.equal(routing.graceInFlight(fetched, 200, 20e6, 60e6), 0, "one that has just begun goes by what its host gives");
+});
+
 test("raceVerdict switches only to a host that is clearly faster", () => {
   const results = [
     { host: HW, ok: true, ms: 900, bytes: 786432 },
@@ -308,6 +378,7 @@ test("a stuck fragment moves the video only when the winner beats the host's own
 test("cooldowns double after each switch and after each race that changed nothing", () => {
   assert.equal(routing.nextCooldown("switch", 1), 10000);
   assert.equal(routing.nextCooldown("switch", 3), 40000);
+  assert.equal(routing.nextCooldown("recheck", 1), 3000, "a short race on a heavy stream is looked at again sooner");
   assert.equal(routing.nextCooldown("none", 0, 0), 15000);
   assert.equal(routing.nextCooldown("none", 0, 15000), 30000);
   assert.equal(routing.nextCooldown("none", 0, 100000), 120000);
@@ -332,6 +403,8 @@ test("describeHost names the region and cloud for the panel", () => {
   assert.deepEqual(routing.describeHost(TFHW), { region: "mainland", vendor: "huawei", id: "tf-hw" });
   assert.deepEqual(routing.describeHost("upos-sz-mirroraliov.bilivideo.com"),
     { region: "overseas", vendor: "alibaba", id: "aliov" });
+  assert.deepEqual(routing.describeHost("upos-sz-mirrorbos.bilivideo.com"), { region: "mainland", vendor: "baidu", id: "bos" });
+  assert.deepEqual(routing.describeHost("upos-sz-mirror08c.bilivideo.com"), { region: "mainland", vendor: "huawei", id: "08c" });
   assert.equal(routing.describeHost("example.com").region, null);
 });
 

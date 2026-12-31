@@ -9,7 +9,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function createCore() {
   "use strict";
 
-  const SCHEMA_VERSION = 4;
+  const SCHEMA_VERSION = 5;
 
   // Healthy UPOS mirrors we are willing to rewrite toward. The default target
   // is DEFAULT_CONFIG.pcdnHost and the auto-selection pool is CANDIDATE_POOL;
@@ -25,7 +25,9 @@
     "upos-sz-mirrorakam.akamaized.net",
     "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
-    "upos-sz-mirrorhwov.bilivideo.com"
+    "upos-sz-mirrorhwov.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-mirror08c.bilivideo.com"
   ]);
 
   // Panel appearance options. Keys only; the colours are in themes.js. Core
@@ -57,15 +59,25 @@
   // overseas viewers have pulled and slowest while it relays one they haven't
   // (docs/vod-routing.md). Baking either geography into this list is the bug,
   // not the fix.
+  //
+  // Checked 2026-12-30: mirroraliov answers a swapped path with 403, mirrorhwov
+  // doesn't resolve, and mirrorhw redirects to a host outside bilivideo.com, so
+  // they are left out. Where Bilibili assigns one of them, its issued URL is
+  // still a candidate. mirror14b is fast but listed as PCDN below.
   const CANDIDATE_POOL = Object.freeze([
     "upos-sz-mirrorcosov.bilivideo.com",
-    "upos-sz-mirroraliov.bilivideo.com",
-    "upos-sz-mirrorhwov.bilivideo.com",
     "upos-sz-mirrorali.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-mirror08c.bilivideo.com",
     "upos-tf-all-hw.bilivideo.com",
-    "upos-sz-mirrorhw.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
     "upos-tf-all-tx.bilivideo.com"
+  ]);
+
+  const RETIRED_HOSTS = Object.freeze([
+    "upos-sz-mirroraliov.bilivideo.com",
+    "upos-sz-mirrorhwov.bilivideo.com",
+    "upos-sz-mirrorhw.bilivideo.com"
   ]);
 
   const DEFAULT_CONFIG = Object.freeze({
@@ -129,11 +141,12 @@
     const storedVersion = config && config.schemaVersion;
     const merged = Object.assign({}, DEFAULT_CONFIG, config || {});
 
-    // v3 widened the candidate pool to take in the overseas mirrors. The pool is
-    // not user-editable, so a stored copy is only ever an older default — and
-    // since a non-empty array satisfies the check below, leaving it alone would
-    // pin existing installs to the mainland-only pool permanently.
-    if (!(storedVersion >= 3)) {
+    // v3 widened the candidate pool to take in the overseas mirrors, and v5
+    // replaced three mirrors that stopped serving. The pool is not
+    // user-editable, so a stored copy is only ever an older default — and since
+    // a non-empty array satisfies the check below, leaving it alone would pin
+    // existing installs to the old pool permanently.
+    if (!(storedVersion >= 5)) {
       merged.candidatePool = CANDIDATE_POOL.slice();
     }
 
@@ -144,6 +157,13 @@
     // a config that carries a version is a saved one, so a host named in a
     // partial config is never second-guessed.
     if (typeof storedVersion === "number" && storedVersion < 4 && merged.selection !== "fixed") {
+      merged.pcdnHost = DEFAULT_CONFIG.pcdnHost;
+    }
+
+    // The same goes for the mirrors v5 dropped. Under auto the picker is hidden
+    // and PCDN URLs would go to a server that no longer answers.
+    if (typeof storedVersion === "number" && storedVersion < 5 && merged.selection !== "fixed" &&
+        RETIRED_HOSTS.indexOf(merged.pcdnHost) !== -1) {
       merged.pcdnHost = DEFAULT_CONFIG.pcdnHost;
     }
 

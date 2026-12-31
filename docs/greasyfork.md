@@ -4,7 +4,7 @@
 
 - 自动测速和换线，每个视频单独判断，装好就能用
 - 支持 Safari、Chrome、Edge 和 Firefox
-- 脚本压缩后不到 60 KB，不需要额外权限
+- 脚本压缩后不到 65 KB，不需要额外权限
 - 线路够快时保持原样
 - 分到 P2P 节点（PCDN）的视频会改走普通 CDN
 - 不收集数据
@@ -25,7 +25,7 @@
 
 Outside mainland China, popular Bilibili videos play well and the rest keep buffering, because overseas servers only hold what many people watch.
 
-The script measures how fast the video is actually downloading. If that can't keep up with playback, it moves the video to a faster server without reloading the page. It changes nothing while the server is fast enough. It is under 60 KB compressed, works in Safari, Chrome, Edge and Firefox, needs no extra permissions and collects no data.
+The script measures how fast the video is actually downloading. If that can't keep up with playback, it moves the video to a faster server without reloading the page. It changes nothing while the server is fast enough. It is under 65 KB compressed, works in Safari, Chrome, Edge and Firefox, needs no extra permissions and collects no data.
 
 Reload any open Bilibili tabs after installing. A blue and pink play icon in the lower-right corner means the script is running. It fades after a few seconds; move the pointer to that corner to bring it back. If it is missing in Chrome or Edge, open the script manager's **Details** on the extensions page and turn on **Allow user scripts**.
 

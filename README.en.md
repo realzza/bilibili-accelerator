@@ -22,7 +22,7 @@ Bilibili Accelerator measures how fast the video is actually downloading. If tha
 
 - Tests and switches servers by itself, for each video separately
 - Works in Safari, Chrome, Edge and Firefox
-- Under 60 KB compressed, and needs no extra permissions
+- Under 65 KB compressed, and needs no extra permissions
 - Changes nothing while the server is fast enough
 - Moves videos off P2P (PCDN) nodes to Bilibili's regular CDN
 - Collects no data; MIT licensed
@@ -80,7 +80,7 @@ Regional licensing, a damaged source file, or a fault in your own network.
 
 ## Releases
 
-**v0.6.0**: a new icon, a redesigned panel and seven color themes. The speed curve is colored by server, and the icon fades when nothing needs attention. Switching now also works for viewers whose player Bilibili has moved to downloading with fetch.
+**v0.6.0**: a new icon, a redesigned panel and seven color themes. The speed curve is colored by server, and the icon fades when nothing needs attention. High-bitrate videos such as 4K now choose a server by its sustained speed, from a renewed list. Switching now also works for viewers whose player Bilibili has moved to downloading with fetch.
 
 <details>
 <summary>Earlier versions</summary>
