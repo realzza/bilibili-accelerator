@@ -64,19 +64,19 @@ The icon shows for a few seconds when a page opens, then fades. It returns when 
 
 ## FAQ
 
-**There is no icon on the page**
+### Q1: Why is there no icon on the page?
 
 It fades when nothing needs attention, so move the pointer to the lower-right corner first. If it still doesn't appear, reload the page and check the permission in step 2 of the installation.
 
-**Videos still stall**
+### Q2: What if videos still stall?
 
-Open **Advanced**, click **Copy report**, and post it to [Issues](https://github.com/realzza/bilibili-accelerator/issues) with the video URL and your region. The report contains no signed media addresses.
+Open **Advanced** in the panel, click **Copy report**, and post it to [Issues](https://github.com/realzza/bilibili-accelerator/issues) with the video URL and your region. The report contains no signed media addresses.
 
-**Does it work in the mobile or TV apps?**
+### Q3: Does it work in the mobile or TV apps?
 
 No, only in Bilibili's browser player. [docs/router-proxy.md](docs/router-proxy.md) covers the limits of rewriting servers on a router.
 
-**What can't it fix?**
+### Q4: Which problems can't it fix?
 
 Regional licensing, a damaged source file, or a fault in your own network.
 
