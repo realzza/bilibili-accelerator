@@ -498,6 +498,13 @@
       const reqUrl = requestUrlOf(input);
       const isMedia = !!reqUrl && core.hasMediaSignal(reqUrl);
       if (config.enabled && isMedia) {
+        let range = null;
+        try {
+          range = fragmentRange(input, init);
+          if (range) {
+            closeEarlier(new URL(reqUrl, root.location.href).href, range);
+          }
+        } catch (_) {}
         const swapped = routeRequestUrl(reqUrl);
         if (swapped !== reqUrl) {
           // string and URL inputs can be replaced by the string directly; only a
@@ -508,7 +515,7 @@
           args = [input, init];
         }
         try {
-          req = beginFetch(swapped, input, init);
+          req = range ? beginFetch(swapped, range, input, init) : null;
         } catch (_) {
           req = null;
         }
@@ -854,6 +861,11 @@
     }
   }
 
+  function kindOf(session, key) {
+    const rep = session.table.reps[key];
+    return rep ? rep.kind : (routing.AUDIO_ID_RE.test(routing.repIdOf(key) || "") ? "audio" : "video");
+  }
+
   // One media request of the player's: an XHR, or a fetch when `xhr` is null.
   function beginRequest(xhr, meta) {
     const url = meta.finalUrl || meta.url;
@@ -864,7 +876,7 @@
     }
     const session = sessionFor(cid);
     const rep = session.table.reps[key];
-    const kind = rep ? rep.kind : (routing.AUDIO_ID_RE.test(routing.repIdOf(key) || "") ? "audio" : "video");
+    const kind = kindOf(session, key);
     const range = routing.parseRange(meta.range);
     const start = range ? range.start : 0;
     // The DRM check reads the head of its clip's files and plays nothing, so
@@ -1063,20 +1075,21 @@
     return headers ? new Headers(headers).get(name) : null;
   }
 
-  function beginFetch(url, input, init) {
-    const range = headerOf(input, init, "range");
-    // On a page with an inline playurl the player warms the cache with eight
-    // small reads before it starts. Nothing waits for those.
-    if (!range || (init && init.cache === "force-cache")) {
-      return null;
-    }
+  // The range a fetch asks for, if it is one to follow. On a page with an
+  // inline playurl the player warms the cache with eight small reads before it
+  // starts. Nothing waits for those.
+  function fragmentRange(input, init) {
+    return init && init.cache === "force-cache" ? null : headerOf(input, init, "range");
+  }
+
+  function beginFetch(url, range, input, init) {
     const href = new URL(url, root.location.href).href;
     const req = beginRequest(null, { url: href, finalUrl: href, range });
     if (!req) {
       return null;
     }
     req.href = href;
-    closeEarlier(req);
+    req.session.lastFetch[req.kind] = req;
     fetched.waiting.push(req);
     const signal = (init && init.signal) || (input && input.signal) || null;
     if (signal && typeof signal.addEventListener === "function") {
@@ -1107,15 +1120,20 @@
   // ordinary timing entry in Chromium and none in WebKit, and the player's own
   // timeout looks like any other abort, only later than a seek's. Otherwise an
   // earlier request that was never reported finished is dropped uncounted.
-  function closeEarlier(req) {
+  //
+  // This runs before the new request is routed. Often a retry is the first
+  // sign that its host failed, and the retry has to go to another one.
+  function closeEarlier(url, rangeHeader) {
     pullTimings();
-    const last = req.session.lastFetch[req.kind];
-    req.session.lastFetch[req.kind] = req;
-    if (!last || last.handed || last.failed || last.counted) {
+    const key = routing.fileKey(url);
+    const session = key ? engine.sessions.get(routing.cidOf(key)) : null;
+    const range = routing.parseRange(rangeHeader);
+    const last = session ? session.lastFetch[kindOf(session, key)] : null;
+    if (!last || !range || last.handed || last.failed || last.counted) {
       return;
     }
     const now = nowMs();
-    const again = last.key === req.key && (last.start === req.start || last.end === req.end) &&
+    const again = last.key === key && (last.start === range.start || last.end === range.end) &&
       !(last.aborted && last.endedAt - last.startedAt < PLAYER_TIMEOUT_MS);
     if (again && now - (last.endedAt || now) < RETRY_WINDOW_MS) {
       clearTimeout(last.settling);

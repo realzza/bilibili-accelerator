@@ -1255,6 +1255,50 @@ test("the player's own timeout on an answered fetch counts, and a seek doesn't",
   assert.equal(env.api.getDiagnostics().session.hosts[COSOV].errors, 1);
 });
 
+test("a fetch that fails after a switch is retried on the runner-up, however it failed", async () => {
+  for (const how of ["the player's timeout", "a broken connection", "no answer"]) {
+    const env = loadEngine({ race: { [ALI]: { ms: 700, status: 206 }, [AKAM]: { ms: 1000, status: 206 } } });
+    env.parse(playurl());
+    await slowStart(env);
+    await env.advance(2500);
+    assert.equal(env.api.getDiagnostics().session.activeHost, ALI);
+    await browserReportsTimings(env);
+    env.video.ahead = 40;
+
+    const range = "20000000-21499999";
+    let retry = null;
+    // The player's next URL is its first one again, the host the video left.
+    const load = env.playerFetchRequest(akamUrl(FILE), range, () => { retry = env.playerFetchRequest(cosovUrl(FILE), range); });
+    assert.equal(load.play.host, ALI);
+    await env.advance(40);
+    if (how === "no answer") {
+      await env.advance(2000);
+    } else {
+      load.play.answer(206, 1500000);
+      await env.advance(0);
+      await env.advance(5000);
+    }
+    if (how === "a broken connection") {
+      load.play.breakOff("chromium");
+      await env.advance(1);
+    } else {
+      load.ctl.abort();
+      await env.advance(1);
+      retry = env.playerFetchRequest(cosovUrl(FILE), range);
+    }
+    assert.equal(retry.play.host, AKAM, how + ": not the host that just failed, nor the one the video left");
+    assert.equal(env.api.getDiagnostics().session.hosts[ALI].errors, 1, how + ": counted once");
+
+    await env.advance(40);
+    retry.play.answer(206, 1500000);
+    await env.advance(0);
+    await env.advance(3100);
+    retry.play.finish();
+    await env.advance(200);
+    assert.equal(env.playerFetchRequest(cosovUrl(FILE), "21500000-22999999").play.host, ALI, how + ": the video stays");
+  }
+});
+
 test("an error status on a fetch counts against the host", async () => {
   const env = loadEngine();
   env.parse(playurl());
