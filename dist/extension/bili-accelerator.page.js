@@ -9,7 +9,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : window, function createCore() {
   "use strict";
 
-  const SCHEMA_VERSION = 4;
+  const SCHEMA_VERSION = 5;
 
   // Healthy UPOS mirrors we are willing to rewrite toward. The default target
   // is DEFAULT_CONFIG.pcdnHost and the auto-selection pool is CANDIDATE_POOL;
@@ -25,7 +25,9 @@
     "upos-sz-mirrorakam.akamaized.net",
     "upos-sz-mirroraliov.bilivideo.com",
     "upos-sz-mirrorcosov.bilivideo.com",
-    "upos-sz-mirrorhwov.bilivideo.com"
+    "upos-sz-mirrorhwov.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-mirror08c.bilivideo.com"
   ]);
 
   // Panel appearance options. Keys only; the colours are in themes.js. Core
@@ -36,8 +38,7 @@
     "vermilion",
     "forest",
     "indigo",
-    "wine",
-    "gold"
+    "wine"
   ]);
   // The accents of 0.3.0 to 0.5.2, each mapped to the theme closest to it.
   const FORMER_ACCENTS = Object.freeze({
@@ -57,15 +58,25 @@
   // overseas viewers have pulled and slowest while it relays one they haven't
   // (docs/vod-routing.md). Baking either geography into this list is the bug,
   // not the fix.
+  //
+  // Checked 2026-12-30: mirroraliov answers a swapped path with 403, mirrorhwov
+  // doesn't resolve, and mirrorhw redirects to a host outside bilivideo.com, so
+  // they are left out. Where Bilibili assigns one of them, its issued URL is
+  // still a candidate. mirror14b is fast but listed as PCDN below.
   const CANDIDATE_POOL = Object.freeze([
     "upos-sz-mirrorcosov.bilivideo.com",
-    "upos-sz-mirroraliov.bilivideo.com",
-    "upos-sz-mirrorhwov.bilivideo.com",
     "upos-sz-mirrorali.bilivideo.com",
+    "upos-sz-mirrorbos.bilivideo.com",
+    "upos-sz-mirror08c.bilivideo.com",
     "upos-tf-all-hw.bilivideo.com",
-    "upos-sz-mirrorhw.bilivideo.com",
     "upos-sz-mirrorcos.bilivideo.com",
     "upos-tf-all-tx.bilivideo.com"
+  ]);
+
+  const RETIRED_HOSTS = Object.freeze([
+    "upos-sz-mirroraliov.bilivideo.com",
+    "upos-sz-mirrorhwov.bilivideo.com",
+    "upos-sz-mirrorhw.bilivideo.com"
   ]);
 
   const DEFAULT_CONFIG = Object.freeze({
@@ -129,11 +140,12 @@
     const storedVersion = config && config.schemaVersion;
     const merged = Object.assign({}, DEFAULT_CONFIG, config || {});
 
-    // v3 widened the candidate pool to take in the overseas mirrors. The pool is
-    // not user-editable, so a stored copy is only ever an older default — and
-    // since a non-empty array satisfies the check below, leaving it alone would
-    // pin existing installs to the mainland-only pool permanently.
-    if (!(storedVersion >= 3)) {
+    // v3 widened the candidate pool to take in the overseas mirrors, and v5
+    // replaced three mirrors that stopped serving. The pool is not
+    // user-editable, so a stored copy is only ever an older default — and since
+    // a non-empty array satisfies the check below, leaving it alone would pin
+    // existing installs to the old pool permanently.
+    if (!(storedVersion >= 5)) {
       merged.candidatePool = CANDIDATE_POOL.slice();
     }
 
@@ -144,6 +156,13 @@
     // a config that carries a version is a saved one, so a host named in a
     // partial config is never second-guessed.
     if (typeof storedVersion === "number" && storedVersion < 4 && merged.selection !== "fixed") {
+      merged.pcdnHost = DEFAULT_CONFIG.pcdnHost;
+    }
+
+    // The same goes for the mirrors v5 dropped. Under auto the picker is hidden
+    // and PCDN URLs would go to a server that no longer answers.
+    if (typeof storedVersion === "number" && storedVersion < 5 && merged.selection !== "fixed" &&
+        RETIRED_HOSTS.indexOf(merged.pcdnHost) !== -1) {
       merged.pcdnHost = DEFAULT_CONFIG.pcdnHost;
     }
 
@@ -721,6 +740,21 @@
   const RACE_BYTES = 768 * 1024;
   const RACE_TIMEOUT_MS = 4000;
 
+  // 768 KB on a new connection is mostly slow start: a mirror across the
+  // Pacific delivers it at about 5 Mbps and then carries 30 to 80. That is
+  // enough to tell for an ordinary stream, but for a heavy one it favours the
+  // nearest host, which may not carry the bitrate. So a race for a heavy stream
+  // reads more, from one more host, and compares what each holds after its
+  // first megabyte (docs/vod-routing.md).
+  const HEAVY_STREAM_BPS = 12e6;
+  const LONG_RACE_BYTES = 3 * 1024 * 1024;
+  const LONG_RACE_MIN_BYTES = 2 * 1024 * 1024;
+  const RAMP_BYTES = 1024 * 1024;
+  const MIN_SUSTAINED_BYTES = 512 * 1024;
+  // The nearest host finishes first and may be the slowest once the others are
+  // up to speed, so they get this long to show it.
+  const LONG_RACE_GRACE_MS = 1000;
+
   // Shaka Player's estimator settings: a sample needs 16 KB to count, the
   // estimate needs 128 KB in total, and the lower of a 2 s and a 5 s average
   // is used so it falls fast and recovers slowly.
@@ -757,6 +791,11 @@
   const SWITCH_GAIN = 1.5;
   const MAX_SWITCHES = 4;
   const SWITCH_BACKOFF_MS = 10000;
+  // A short race can't tell which host will carry a heavy stream, so a switch
+  // it made there is looked at again sooner.
+  const SWITCH_RECHECK_MS = 3000;
+  // What asking for a fragment again costs besides the download itself.
+  const RESTART_MS = 300;
   const NO_SWITCH_COOLDOWN_MS = 15000;
   const MAX_COOLDOWN_MS = 120000;
   const LOST_RACE_REST_MS = 60000;
@@ -1030,10 +1069,33 @@
     return dt > 0 ? 8000 * (last[1] - first[1]) / dt : 0;
   }
 
+  // The same over the window just past. recentRate() ends at the last sample,
+  // so a transfer that has stopped still reads as fast; this one falls to 0.
+  function heldRate(samples, now, windowMs) {
+    const all = samples || [];
+    const past = all.filter(function (s) { return now - s[0] >= windowMs; });
+    const from = past.length ? past[past.length - 1] : all[0];
+    const last = all[all.length - 1];
+    return from && now > from[0] ? 8000 * (last[1] - from[1]) / (now - from[0]) : 0;
+  }
+
   // ---- when to act ----------------------------------------------------------
 
+  // What a request in flight has been getting. A fetch reports no progress
+  // (`unmetered`), but one that has been answered and isn't finished has
+  // received less than the whole fragment, which puts a ceiling on its rate.
+  // The ceiling is what a challenger has to beat, so a race against a fetch
+  // errs toward leaving the video where it is.
+  function inflightRate(req, now) {
+    const elapsed = Math.max(1, now - req.startedAt);
+    if (req.unmetered) {
+      return req.firstByteAt && req.total > 0 ? 8000 * req.total / elapsed : 0;
+    }
+    return req.loaded > 0 ? 8000 * req.loaded / elapsed : 0;
+  }
+
   // A fragment request in flight, judged against the buffer it has to beat.
-  //   req: { total, loaded, startedAt, firstByteAt, rateBps }
+  //   req: { total, loaded, startedAt, firstByteAt, rateBps, unmetered }
   function stuckVerdict(req, now, requiredBps, bufferAheadS) {
     if (!req || !(req.total >= STUCK_MIN_FRAGMENT_BYTES) || !(requiredBps > 0)) {
       return null;
@@ -1043,6 +1105,17 @@
       const waited = now - req.startedAt;
       if (waited >= STUCK_NO_FIRST_BYTE_MS && bufferAheadS < STUCK_URGENT_BUFFER_S) {
         return { reason: "no-first-byte", waitedMs: waited };
+      }
+      return null;
+    }
+    if (req.unmetered) {
+      // How much is left isn't known. The best guess for the time it still
+      // needs is the time it has already taken.
+      const elapsed = now - req.startedAt;
+      const ceiling = inflightRate(req, now);
+      if (ceiling < STUCK_RATE_FACTOR * requiredBps && elapsed > STUCK_MIN_REMAINING_MS &&
+          elapsed > bufferMs - STUCK_MARGIN_MS) {
+        return { reason: "overdue-fragment", rateBps: ceiling, remainingMs: elapsed };
       }
       return null;
     }
@@ -1115,20 +1188,84 @@
     return !!(rec && rec.lastFailAt && now - rec.lastFailAt < RECENT_FAILURE_MS);
   }
 
-  // Two hosts to race against the current one. The other issued host comes
-  // first until it has been measured this session: it is the player's own
-  // alternative and sometimes the best. The rest go by history, with unknown
-  // hosts scored as ordinary so they still get tried, and one pick in five
-  // drawn at random so history keeps learning.
+  // How a race is run. A request that has received nothing needs an answer
+  // soon, so it gets the short race whatever the stream.
+  //   input: { requiredBps, silent, available }, available being the bytes left
+  //   in the stuck fragment, if there is one
+  function racePlan(input) {
+    const i = input || {};
+    const available = i.available > 0 ? i.available : Infinity;
+    const heavy = i.requiredBps > HEAVY_STREAM_BPS;
+    const long = heavy && !i.silent && available >= LONG_RACE_MIN_BYTES;
+    return {
+      heavy,
+      long,
+      bytes: Math.min(long ? LONG_RACE_BYTES : RACE_BYTES, available),
+      challengers: long ? 3 : 2
+    };
+  }
+
+  // Record a contender's progress and, once it is past the ramp, the rate it
+  // has held since.
+  function noteRaceBytes(r, bytes, ms) {
+    r.bytes = bytes;
+    r.ms = ms;
+    if (!r.ramped) {
+      if (bytes >= RAMP_BYTES) {
+        r.ramped = { bytes, ms };
+      }
+    } else if (bytes - r.ramped.bytes >= MIN_SUSTAINED_BYTES) {
+      r.sustainedBps = (bytes - r.ramped.bytes) * 8000 / Math.max(1, ms - r.ramped.ms);
+    }
+  }
+
+  // The results of a long race as raceVerdict() reads them: each host's time
+  // for the race bytes at the rate it held. A host that hasn't finished counts
+  // too once it has shown one. A host that finished without showing one, where
+  // the body can't be read in pieces, counts by its average.
+  function sustainedResults(results, raceBytes) {
+    return (results || []).map(function (r) {
+      const rate = r.sustainedBps > 0 ? r.sustainedBps : r.ok ? r.bytes * 8000 / Math.max(1, r.ms) : 0;
+      return Object.assign({}, r, rate > 0
+        ? { ok: true, bytes: raceBytes, ms: raceBytes * 8000 / rate }
+        : { ok: false });
+    });
+  }
+
+  // How long a fragment in flight may still take where it is before asking the
+  // winner for all of it again is the quicker way. 0 means ask now.
+  //   req: { total, loaded, startedAt, unmetered }, rateBps what it is getting,
+  //   or what its host has been giving if it has only just begun
+  function graceInFlight(req, now, rateBps, winnerBps) {
+    if (!(winnerBps > 0) || !(req.total > 0)) {
+      return 0;
+    }
+    const againMs = req.total * 8000 / winnerBps + RESTART_MS;
+    let restMs = rateBps > 0 ? (req.total - (req.loaded || 0)) * 8000 / rateBps : Infinity;
+    if (req.unmetered) {
+      // How much of a fetch is left isn't known (see stuckVerdict).
+      const elapsed = now - req.startedAt;
+      restMs = Math.max(elapsed, restMs - elapsed);
+    }
+    return restMs < againMs ? againMs : 0;
+  }
+
+  // The hosts to race against the current one, two unless `count` says
+  // otherwise. The other issued host comes first until it has been measured
+  // this session: it is the player's own alternative and sometimes the best.
+  // The rest go by history, with unknown hosts scored as ordinary so they still
+  // get tried, and one race in five draws its last pick at random so history
+  // keeps learning.
   //
   // Ties, which is every host before any history exists, go to mainland
   // mirrors. Bilibili assigns one overseas edge per region, so the overseas
   // mirrors it did not issue see little of that region's traffic and are cold,
   // while a mainland mirror sits next to origin and holds every file.
   //   input: { candidates, current, issued, measured, failed, lost, history,
-  //            now, random }
+  //            now, random, count }
   function pickChallengers(input) {
     const i = input || {};
+    const count = i.count || 2;
     const now = i.now || 0;
     const rand = typeof i.random === "function" ? i.random : Math.random;
     const failed = i.failed || {};
@@ -1165,14 +1302,14 @@
       }
     });
     ordered.forEach(function (h) {
-      if (picks.length < 2 && picks.indexOf(h) === -1) {
+      if (picks.length < count && picks.indexOf(h) === -1) {
         picks.push(h);
       }
     });
-    if (picks.length === 2 && rand() < EXPLORE_RATE) {
+    if (picks.length === count && rand() < EXPLORE_RATE) {
       const rest = pool.filter(function (h) { return picks.indexOf(h) === -1; });
       if (rest.length) {
-        picks[1] = rest[Math.floor(rand() * rest.length) % rest.length];
+        picks[count - 1] = rest[Math.floor(rand() * rest.length) % rest.length];
       }
     }
     return picks;
@@ -1218,10 +1355,11 @@
   }
 
   // Time before the next race: after a switch it doubles with each one; after
-  // a race that changed nothing it doubles too, up to two minutes.
+  // a race that changed nothing it doubles too, up to two minutes. "recheck" is
+  // a switch made on a heavy stream by a short race.
   function nextCooldown(kind, switches, previousMs) {
-    if (kind === "switch") {
-      return SWITCH_BACKOFF_MS * Math.pow(2, Math.max(0, switches - 1));
+    if (kind === "switch" || kind === "recheck") {
+      return (kind === "switch" ? SWITCH_BACKOFF_MS : SWITCH_RECHECK_MS) * Math.pow(2, Math.max(0, switches - 1));
     }
     return Math.min(MAX_COOLDOWN_MS, previousMs ? previousMs * 2 : NO_SWITCH_COOLDOWN_MS);
   }
@@ -1262,7 +1400,10 @@
 
   // ---- labels ---------------------------------------------------------------
 
-  const VENDORS = { cos: "tencent", ali: "alibaba", hw: "huawei", tx: "tencent", akam: "akamai" };
+  const VENDORS = {
+    cos: "tencent", tx: "tencent", ali: "alibaba", hw: "huawei", "08c": "huawei",
+    bos: "baidu", bd: "baidu", akam: "akamai"
+  };
 
   // What a host is, for the panel: which side of the Pacific and whose cloud.
   function describeHost(host) {
@@ -1284,6 +1425,8 @@
   return {
     RACE_BYTES,
     RACE_TIMEOUT_MS,
+    LONG_RACE_BYTES,
+    LONG_RACE_GRACE_MS,
     MAX_SWITCHES,
     ERROR_WINDOW_MS,
     SHORTFALL_RATE_FACTOR,
@@ -1300,8 +1443,14 @@
     candidatesFor,
     createEstimator,
     recentRate,
+    heldRate,
+    inflightRate,
     stuckVerdict,
     evaluate,
+    racePlan,
+    noteRaceBytes,
+    sustainedResults,
+    graceInFlight,
     pickChallengers,
     raceVerdict,
     stuckRaceVerdict,
@@ -1332,90 +1481,80 @@
   // server that keeps up and the lower one for a server that doesn't, and the
   // panel uses the theme's two colours in the same sense.
 
-  // Paths in a 24-unit box. `outline` is the uncut button: the badge's rim
-  // follows it, so the rim stays closed where the wave meets the edge.
-  // docs/assets/logo.svg holds the full-size drawing.
+  // Paths in a 24-unit box. docs/assets/logo.svg holds the full-size drawing.
+  //
+  // The badge fills the cut with a colour. It is one shape, `outline`, filled
+  // with the wave's colour and, on top, `above` and `below`, which run past it on
+  // every side. Its edge is then drawn once, whatever the colour next to it.
+  // Clipping the colours instead antialiases the edge once for each and thickens
+  // it where two of them meet. `wave` stops .04px short of the edge. On a dark
+  // page a half-covered pixel shows more in the light colour than in the other
+  // two, so without this the wave looks as if it stuck out.
   const MARK = Object.freeze({
     up: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L14.06 7.29A.42 .42 0 0 1 14.22 7.87L14.09 8.08A3.03 3.03 0 0 1 11.57 9.6A5.08 5.08 0 0 0 7.44 11.98A3.03 3.03 0 0 1 4.87 13.41L4.62 13.41A.42 .42 0 0 1 4.2 12.99Z",
     down: "M4.2 15.88A.42 .42 0 0 1 4.62 15.46L4.87 15.46A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L15.99 8.89A.42 .42 0 0 1 16.57 8.74L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
-    outline: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z"
+    outline: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
+    wave: "M4.222 24V1.64L24 13.058V24Z",
+    above: "M-6 13.41H4.87A3.03 3.03 0 0 0 7.44 11.98A5.08 5.08 0 0 1 11.57 9.6A3.03 3.03 0 0 0 14.09 8.08L19 -.42V-6H-6Z",
+    below: "M-6 15.46H4.87A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L21.4 -.47H30V30H-6Z"
   });
-
-  const CHAMPAGNE = "url(#ba-champagne) #f4dfa6";
-  const GOLD = "url(#ba-gold) #c2963f";
 
   // Pairs are [light panel, dark panel].
   //   fast   switches and the chart while the server keeps up
   //   slow   the chart while it doesn't; both are 3:1 or better on the panel
-  //   act    fill of the action button, 4.5:1 or better against `on`
-  //   badge  rim, upper and lower piece; the same on every page
+  //   act    fill of the action button, 4.5:1 or better against ON
+  //   badge  the wave between the pieces, the upper and the lower piece; the
+  //          same on every page, so the wave has to set the pieces apart on
+  //          light and dark ones alike
   const THEMES = Object.freeze({
     duo: {
       fast: ["#0091cc", "#22b8f0"], slow: ["#e8557f", "#ff86a6"], act: ["#007db0", "#22b8f0"],
-      badge: { rim: "#ffffff", up: "#0b98d8", down: "#f2557f" }
+      badge: { wave: "#ffffff", up: "#0b98d8", down: "#f2557f" }
     },
     navy: {
       fast: ["#14295c", "#d5ecfb"], slow: ["#1a86d3", "#4aa8f0"],
-      badge: { rim: "#d5ecfb", up: "#14295c", down: "#1784d0" }
+      badge: { wave: "#d5ecfb", up: "#14295c", down: "#1784d0" }
     },
     vermilion: {
       fast: ["#1d1a18", "#fbf1e3"], slow: ["#e5431f", "#ff7f5a"],
-      badge: { rim: "#fbf1e3", up: "#1d1a18", down: "#f04a24" }
+      badge: { wave: "#fbf1e3", up: "#1d1a18", down: "#f04a24" }
     },
     forest: {
       fast: ["#0f6b54", "#5fd6b0"], slow: ["#e05a43", "#ff8f7a"],
-      badge: { rim: "#e3f3ea", up: "#0f6b54", down: "#e8624b" }
+      badge: { wave: "#e3f3ea", up: "#0f6b54", down: "#e8624b" }
     },
     indigo: {
       fast: ["#33256e", "#dcd2ff"], slow: ["#8364ec", "#a48cff"],
-      badge: { rim: "#ebe5ff", up: "#33256e", down: "#8364ec" }
+      badge: { wave: "#ebe5ff", up: "#33256e", down: "#8364ec" }
     },
     wine: {
       fast: ["#7a1537", "#ffd3df"], slow: ["#e0557f", "#ff86a8"],
-      badge: { rim: "#ffe6ed", up: "#7a1537", down: "#e55f87" }
-    },
-    // Black and gold: metallic pieces, gold on the buttons, a near-black dark
-    // panel, and a redder warning dot, because amber is too close to gold.
-    // Each gradient carries a flat colour to fall back on.
-    gold: {
-      fast: ["#0e0e0f", "#f4dfa6"], slow: ["#9c7628", "#cba04a"], on: ["#f4dfa6", "#17140c"],
-      mark: [["#0e0e0f", GOLD], [CHAMPAGNE, GOLD]],
-      badge: { rim: "#0e0e0f", up: CHAMPAGNE, down: GOLD },
-      warn: "#e4502a",
-      darkSurface: { "--ba-surface": "#0e0e0f", "--ba-hair": "#2b2922" }
+      badge: { wave: "#ffe6ed", up: "#7a1537", down: "#e55f87" }
     }
   });
 
   const ON = ["#ffffff", "#10161c"];
   const WARN = "#e8910c";
 
-  // The gradients `gold` paints with. They have to be in the same document or
-  // shadow tree as the shapes that use them.
-  const GRADIENTS = "<svg width=\"0\" height=\"0\" style=\"position:absolute\" aria-hidden=\"true\"><defs>" +
-    "<linearGradient id=\"ba-champagne\" x1=\".25\" y1=\".07\" x2=\".75\" y2=\".93\"><stop stop-color=\"#fff3cf\"/><stop offset=\"1\" stop-color=\"#ecd08a\"/></linearGradient>" +
-    "<linearGradient id=\"ba-gold\" x1=\".41\" y1=\".01\" x2=\".59\" y2=\".99\"><stop stop-color=\"#e0b24e\"/><stop offset=\"1\" stop-color=\"#a87c2c\"/></linearGradient>" +
-    "</defs></svg>";
-
   // The theme as CSS custom properties, for a light or a dark panel.
   function colors(key, dark) {
     const theme = Object.prototype.hasOwnProperty.call(THEMES, key) ? THEMES[key] : THEMES.duo;
     const i = dark ? 1 : 0;
-    const mark = theme.mark ? theme.mark[i] : [theme.fast[i], theme.slow[i]];
-    return Object.assign({
+    return {
       "--ba-fast": theme.fast[i],
       "--ba-slow": theme.slow[i],
       "--ba-act": (theme.act || theme.fast)[i],
-      "--ba-on": (theme.on || ON)[i],
-      "--ba-up": mark[0],
-      "--ba-down": mark[1],
-      "--ba-badge-rim": theme.badge.rim,
+      "--ba-on": ON[i],
+      "--ba-up": theme.fast[i],
+      "--ba-down": theme.slow[i],
+      "--ba-badge-wave": theme.badge.wave,
       "--ba-badge-up": theme.badge.up,
       "--ba-badge-down": theme.badge.down,
-      "--ba-badge-warn": theme.warn || WARN
-    }, dark ? theme.darkSurface : null);
+      "--ba-badge-warn": WARN
+    };
   }
 
-  return { MARK, THEMES, GRADIENTS, colors };
+  return { MARK, THEMES, colors };
 });
 
 (function installBiliAccelerator(root) {
@@ -1429,7 +1568,7 @@
   }
   root.__BILI_ACCELERATOR_INSTALLED__ = true;
 
-  const VERSION = "0.5.2";
+  const VERSION = "0.6.0";
   const STORAGE_KEY = "biliAccelerator.config.v2";
   const LEGACY_KEY = "biliAccelerator.config.v1";
   // Per-host history of measured delivery, per region. It only orders the
@@ -1455,6 +1594,15 @@
   // A request that fails on the active host sends its retry elsewhere for this
   // long, so taking over routing never disables the player's own failover.
   const AVOID_MS = 3000;
+  // How long a finished fetch waits before it counts. A connection that breaks
+  // mid-body can look finished; the player then asks for the range again at once.
+  const FETCH_SETTLE_MS = 150;
+  // A fetch and its timing entry start within a few ms of each other. A test
+  // of the current server asks for the same URL, later.
+  const TIMING_MATCH_MS = 200;
+  // The player gives a fragment at least 5 s before it times out. It drops one
+  // sooner than that only because it no longer wants it.
+  const PLAYER_TIMEOUT_MS = 4500;
   const MANUAL_SPACING_MS = 10000;
   const VERDICT_NOTE_MS = 12000;
   const MAX_SESSIONS = 4;
@@ -1538,10 +1686,12 @@
   // --ba-down, the badge with its own pair.
   const MARK_PIECES = "<path class=\"ba-up\" d=\"" + themes.MARK.up + "\"/>" +
     "<path class=\"ba-down\" d=\"" + themes.MARK.down + "\"/>";
-  // The mark 1.5 times larger inside the 40px badge, on a rim that follows
-  // the outline of the uncut play button.
-  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(2.6 1.9) scale(1.5)\">" +
-    "<path class=\"ba-rim\" d=\"" + themes.MARK.outline + "\"/>" + MARK_PIECES + "</g></svg>";
+  // The mark 1.8 times larger inside the 40px badge, its cut filled with a wave.
+  // The offset puts the upright edge on a whole pixel.
+  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(-.56 -1.6) scale(1.8)\">" +
+    "<pattern id=\"ba-bands\" patternUnits=\"userSpaceOnUse\" width=\"24\" height=\"24\">" +
+    "<path class=\"ba-wave\" d=\"" + themes.MARK.wave + "\"/><path class=\"ba-up\" d=\"" + themes.MARK.above + "\"/>" +
+    "<path class=\"ba-down\" d=\"" + themes.MARK.below + "\"/></pattern><path fill=\"url(#ba-bands)\" d=\"" + themes.MARK.outline + "\"/></g></svg>";
 
   const CHEVRON = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='COLOR' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
 
@@ -1905,9 +2055,17 @@
     }
     root.fetch = function patchedFetch(input, init) {
       let args = arguments;
+      let req = null;
       const reqUrl = requestUrlOf(input);
       const isMedia = !!reqUrl && core.hasMediaSignal(reqUrl);
       if (config.enabled && isMedia) {
+        let range = null;
+        try {
+          range = fragmentRange(input, init);
+          if (range) {
+            closeEarlier(new URL(reqUrl, root.location.href).href, range);
+          }
+        } catch (_) {}
         const swapped = routeRequestUrl(reqUrl);
         if (swapped !== reqUrl) {
           // string and URL inputs can be replaced by the string directly; only a
@@ -1917,9 +2075,22 @@
             : new Request(swapped, input);
           args = [input, init];
         }
+        try {
+          req = range ? beginFetch(swapped, range, input, init) : null;
+        } catch (_) {
+          req = null;
+        }
+        if (req && req.ctl) {
+          args = [input, Object.assign({}, init, { signal: req.ctl.signal })];
+        }
       }
 
-      return nativeFetch.apply(this, args).then(function handleResponse(response) {
+      const sent = nativeFetch.apply(this, args);
+      if (req) {
+        sent.then(function (response) { fetchAnswered(req, response); }, function () { fetchFailed(req); })
+          .catch(function () {});
+      }
+      return sent.then(function handleResponse(response) {
         if (!config.enabled) {
           return response;
         }
@@ -1929,9 +2100,9 @@
 
         // Never clone or consume media bodies here. In particular, Safari may
         // throttle the page-world reader after a tab is backgrounded; teeing the
-        // player's response for the optional speed graph can then interfere with
-        // MSE playback. XHR transfers are still measured below, and fetch-based
-        // playback falls back to the buffer-ahead graph.
+        // player's response to count its bytes can then interfere with MSE
+        // playback. beginFetch() and what follows it measure these transfers
+        // from the outside.
         if (isMedia && isBinary) {
           return response;
         }
@@ -1972,12 +2143,14 @@
     };
   }
 
-  // The VOD player loads every fragment by XHR: open() rewrites the request
-  // URL, and send() reports the transfer to the speed graph and the routing
-  // engine. Response bodies are left alone. A playurl that arrives by XHR is
-  // read as text by the player's HTTP client (a bundled axios) and handed to
-  // JSON.parse, where patchJsonParse() rewrites it. Nothing on the site reads
-  // one with responseType "json"; a read like that is not covered.
+  // The VOD player loads its init and index segments by XHR, and its fragments
+  // too unless Bilibili's cdn_fetch experiment has it fetch them (see
+  // beginFetch). open() rewrites the request URL, and send() reports the
+  // transfer to the speed graph and the routing engine. Response bodies are
+  // left alone. A playurl that arrives by XHR is read as text by the player's
+  // HTTP client (a bundled axios) and handed to JSON.parse, where
+  // patchJsonParse() rewrites it. Nothing on the site reads one with
+  // responseType "json"; a read like that is not covered.
   function patchXHR() {
     if (!NativeXHR) {
       return;
@@ -2176,6 +2349,8 @@
       ends: {},              // file -> end of the last completed video range
       hosts: {},
       requested: {},         // "file|start" -> seen, to tell a retry from a first attempt
+      sent: { xhr: 0, fetch: 0 },
+      lastFetch: {},         // kind -> the latest fragment the player fetched
       inflight: [],
       racing: null,
       nextRaceAt: 0,
@@ -2247,6 +2422,12 @@
     }
   }
 
+  function kindOf(session, key) {
+    const rep = session.table.reps[key];
+    return rep ? rep.kind : (routing.AUDIO_ID_RE.test(routing.repIdOf(key) || "") ? "audio" : "video");
+  }
+
+  // One media request of the player's: an XHR, or a fetch when `xhr` is null.
   function beginRequest(xhr, meta) {
     const url = meta.finalUrl || meta.url;
     const key = routing.fileKey(url);
@@ -2256,7 +2437,7 @@
     }
     const session = sessionFor(cid);
     const rep = session.table.reps[key];
-    const kind = rep ? rep.kind : (routing.AUDIO_ID_RE.test(routing.repIdOf(key) || "") ? "audio" : "video");
+    const kind = kindOf(session, key);
     const range = routing.parseRange(meta.range);
     const start = range ? range.start : 0;
     // The DRM check reads the head of its clip's files and plays nothing, so
@@ -2268,29 +2449,39 @@
       }
       session.drmCheck = false;
     }
+    const end = range ? range.end : NaN;
     const slot = key + "|" + start;
+    // In one arm of the experiment a fetch that failed is resumed: the retry
+    // starts where the last one stopped, so only the end of its range matches.
+    const endSlot = !xhr && !isNaN(end) ? key + "|-" + end : null;
     const req = {
       xhr,
+      ctl: null,             // for a fetch, what ends it early
+      unmetered: !xhr,       // a fetch reports no progress
       session,
       key,
       kind,
       host: hostOfUrl(url),
       start,
-      end: range && !isNaN(range.end) ? range.end : NaN,
+      end,
       total: range && range.length > 0 ? range.length : NaN,
       startedAt: nowMs(),
       firstByteAt: null,
       loaded: 0,
       samples: [],
-      retry: !!session.requested[slot],
+      retry: !!(session.requested[slot] || (endSlot && session.requested[endSlot])),
       handed: false,
       raced: false,
       aborted: false,
       ended: false
     };
     session.requested[slot] = true;
+    if (endSlot) {
+      session.requested[endSlot] = true;
+    }
+    session.sent[xhr ? "xhr" : "fetch"] += 1;
     const pending = engine.synthetic.pending;
-    if (pending && pending.slot === slot) {
+    if (pending && (pending.slot === slot || (endSlot && pending.endSlot === endSlot))) {
       engine.synthetic.pending = null;
     }
     if (kind === "video") {
@@ -2322,17 +2513,32 @@
     }
   }
 
-  function endRequest(req, status, loaded) {
-    const session = req.session;
+  function leaveFlight(req) {
     req.ended = true;
-    const index = session.inflight.indexOf(req);
+    const index = req.session.inflight.indexOf(req);
     if (index !== -1) {
-      session.inflight.splice(index, 1);
+      req.session.inflight.splice(index, 1);
     }
+  }
+
+  function noteFailure(req, now) {
+    const session = req.session;
+    hostStats(session, req.host).errors.push(now);
+    session.failed[req.host] = (session.failed[req.host] || 0) + 1;
+    engine.history = routing.recordFailure(engine.history, req.host, Date.now());
+    if (session.active && req.host === session.active) {
+      session.avoid = { host: req.host, until: now + AVOID_MS };
+    }
+  }
+
+  // `at` is when the last byte arrived, if that wasn't just now.
+  function endRequest(req, status, loaded, at) {
+    const session = req.session;
+    leaveFlight(req);
     if (req.handed) {
       return;
     }
-    const now = nowMs();
+    const now = at || nowMs();
     // The player cancels fragments it no longer needs (a seek, a quality
     // change), which says nothing about the host. It also aborts a request
     // that got no first byte within its ~2 s deadline, and that one does.
@@ -2343,14 +2549,11 @@
     const stats = hostStats(session, req.host);
     stats.requests += 1;
     if (missedDeadline || !((status === 200 || status === 206) && loaded > 0)) {
-      stats.errors.push(now);
-      session.failed[req.host] = (session.failed[req.host] || 0) + 1;
-      engine.history = routing.recordFailure(engine.history, req.host, Date.now());
-      if (session.active && req.host === session.active) {
-        session.avoid = { host: req.host, until: now + AVOID_MS };
-      }
+      req.failed = true;
+      noteFailure(req, now);
       return;
     }
+    req.counted = true;
     stats.bytes += loaded;
     // An init or index segment is a few KB and says nothing about throughput.
     if (loaded >= 128 * 1024) {
@@ -2370,6 +2573,180 @@
         session.ends[req.key] = Math.max(session.ends[req.key] == null ? -1 : session.ends[req.key], req.end);
       }
     }
+  }
+
+  // ---- fragments the player fetches ----------------------------------------
+  //
+  // Bilibili's cdn_fetch experiment has the player download its fragments with
+  // fetch() instead of XHR. The body is the player's alone, so a fetch is
+  // measured from the outside: its size from the response headers, its first
+  // byte from when the headers arrive, its last from the browser's Resource
+  // Timing entry. The CDN sends no Timing-Allow-Origin, which hides the sizes
+  // in that entry but not when the response ended.
+
+  const fetched = { waiting: [], observer: null, live: false };
+
+  function watchFetches() {
+    const Observer = root.PerformanceObserver;
+    if (typeof Observer !== "function") {
+      return;
+    }
+    try {
+      fetched.observer = new Observer(function (list) { readTimings(list.getEntries()); });
+      fetched.observer.observe({ type: "resource" });
+    } catch (_) {
+      fetched.observer = null;
+    }
+  }
+
+  // Entries that were recorded but not delivered yet.
+  function pullTimings() {
+    if (fetched.observer && typeof fetched.observer.takeRecords === "function") {
+      readTimings(fetched.observer.takeRecords());
+    }
+  }
+
+  function readTimings(entries) {
+    entries.forEach(function (entry) {
+      fetched.live = true;
+      // Chromium also reports a fetch that failed or was aborted, with status
+      // 0. Those are heard of through the promise and the abort signal.
+      if (!fetched.waiting.length || entry.responseStatus === 0) {
+        return;
+      }
+      const match = fetched.waiting.filter(function (req) {
+        return req.href === entry.name && Math.abs(entry.startTime - req.startedAt) < TIMING_MATCH_MS;
+      })[0];
+      if (match && entry.responseEnd > 0) {
+        match.endedAt = entry.responseEnd;
+        settleFetch(match);
+      }
+    });
+  }
+
+  function stopWaiting(req) {
+    const index = fetched.waiting.indexOf(req);
+    if (index !== -1) {
+      fetched.waiting.splice(index, 1);
+    }
+  }
+
+  function headerOf(input, init, name) {
+    const headers = (init && init.headers) || (input && input.headers);
+    return headers ? new Headers(headers).get(name) : null;
+  }
+
+  // The range a fetch asks for, if it is one to follow. On a page with an
+  // inline playurl the player warms the cache with eight small reads before it
+  // starts. Nothing waits for those.
+  function fragmentRange(input, init) {
+    return init && init.cache === "force-cache" ? null : headerOf(input, init, "range");
+  }
+
+  function beginFetch(url, range, input, init) {
+    const href = new URL(url, root.location.href).href;
+    const req = beginRequest(null, { url: href, finalUrl: href, range });
+    if (!req) {
+      return null;
+    }
+    req.href = href;
+    req.session.lastFetch[req.kind] = req;
+    fetched.waiting.push(req);
+    const signal = (init && init.signal) || (input && input.signal) || null;
+    if (signal && typeof signal.addEventListener === "function") {
+      signal.addEventListener("abort", function () {
+        if (!req.ended) {
+          req.aborted = true;
+          stopWaiting(req);
+          endRequest(req, 0, 0);
+          req.endedAt = nowMs();
+        }
+        if (req.ctl) {
+          req.ctl.abort(signal.reason);
+        }
+      }, { once: true });
+    }
+    // Ending a stuck fragment takes a signal of our own; the player's still
+    // works through it.
+    if (req.kind === "video" && autoRouting() && typeof AbortController === "function" &&
+        !(signal && signal.aborted)) {
+      req.ctl = new AbortController();
+    }
+    return req;
+  }
+
+  // The player loads one fragment of a kind at a time, so a new request closes
+  // the one before it. Asking for the same range again means that one failed,
+  // even if it looked finished: a connection that breaks mid-body has an
+  // ordinary timing entry in Chromium and none in WebKit, and the player's own
+  // timeout looks like any other abort, only later than a seek's. Otherwise an
+  // earlier request that was never reported finished is dropped uncounted.
+  //
+  // This runs before the new request is routed. Often a retry is the first
+  // sign that its host failed, and the retry has to go to another one.
+  function closeEarlier(url, rangeHeader) {
+    pullTimings();
+    const key = routing.fileKey(url);
+    const session = key ? engine.sessions.get(routing.cidOf(key)) : null;
+    const range = routing.parseRange(rangeHeader);
+    const last = session ? session.lastFetch[kindOf(session, key)] : null;
+    if (!last || !range || last.handed || last.failed || last.counted) {
+      return;
+    }
+    const now = nowMs();
+    const again = last.key === key && (last.start === range.start || last.end === range.end) &&
+      !(last.aborted && last.endedAt - last.startedAt < PLAYER_TIMEOUT_MS);
+    if (again && now - (last.endedAt || now) < RETRY_WINDOW_MS) {
+      clearTimeout(last.settling);
+      stopWaiting(last);
+      leaveFlight(last);
+      last.failed = true;
+      hostStats(last.session, last.host).requests += 1;
+      noteFailure(last, now);
+    } else if (!last.ended) {
+      stopWaiting(last);
+      leaveFlight(last);
+    }
+  }
+
+  function fetchAnswered(req, response) {
+    if (req.ended) {
+      return;
+    }
+    req.status = response.status;
+    if (req.status !== 200 && req.status !== 206) {
+      stopWaiting(req);
+      endRequest(req, req.status, 0);
+      return;
+    }
+    req.firstByteAt = nowMs();
+    const size = Number(response.headers && response.headers.get("content-length"));
+    req.size = size > 0 ? size : req.total;
+    if (req.endedAt) {
+      settleFetch(req);
+    }
+  }
+
+  // No answer at all. An abort has already ended the request by now.
+  function fetchFailed(req) {
+    if (!req.ended) {
+      stopWaiting(req);
+      endRequest(req, 0, 0);
+    }
+  }
+
+  function settleFetch(req) {
+    if (!req.status || req.ended) {
+      return;
+    }
+    stopWaiting(req);
+    leaveFlight(req);
+    req.settling = setTimeout(function () {
+      if (req.size > 0) {
+        recordTransfer(req.startedAt, req.endedAt, req.size);
+        endRequest(req, req.status, req.size, req.endedAt);
+      }
+    }, FETCH_SETTLE_MS);
   }
 
   // A transfer that overlapped a hidden period measured the browser's
@@ -2432,6 +2809,7 @@
   }
 
   function engineTick() {
+    pullTimings();
     const now = nowMs();
     const pending = engine.synthetic.pending;
     if (pending && now > pending.deadline) {
@@ -2453,13 +2831,18 @@
           bufferAheadS: bufferAhead(),
           // Only requests on the host the video is on say anything about it. A
           // retry sent elsewhere for a moment is left to the player's own timeouts.
+          // An answered fetch is judged by the time it has taken. That needs a
+          // browser that has been seen to report when requests finish, or one
+          // that is long done would look overdue, and a tab that was visible
+          // throughout, or the browser's throttling would look like the host's.
           inflight: session.inflight.filter(function (r) {
-            return r.kind === "video" && !r.handed && !r.raced && r.host === host;
+            return r.kind === "video" && !r.handed && !r.raced && r.host === host &&
+              (!r.unmetered || !r.firstByteAt || (fetched.live && !overlapsHidden(r.startedAt, now)));
           })
             .map(function (r) {
               return {
                 total: r.total, loaded: r.loaded, startedAt: r.startedAt, firstByteAt: r.firstByteAt,
-                rateBps: routing.recentRate(r.samples, now, 1000), ref: r
+                unmetered: r.unmetered, rateBps: routing.recentRate(r.samples, now, 1000), ref: r
               };
             }),
           estimateBps: stats.est.estimate(),
@@ -2500,10 +2883,12 @@
     if (!(start >= 0)) {
       return false;
     }
-    let end = start + routing.RACE_BYTES - 1;
-    if (stuckReq && stuckReq.end >= start) {
-      end = Math.min(end, stuckReq.end);
-    }
+    const plan = routing.racePlan({
+      requiredBps: session.requiredBps,
+      silent: !!stuckReq && !(stuckReq.unmetered ? stuckReq.firstByteAt : stuckReq.loaded > 0),
+      available: stuckReq && stuckReq.end >= start ? stuckReq.end - start + 1 : NaN
+    });
+    const end = start + plan.bytes - 1;
     const wall = Date.now();
     const now = nowMs();
     const challengers = routing.pickChallengers({
@@ -2514,12 +2899,15 @@
       failed: session.failed,
       lost: session.lost,
       history: engine.history,
-      now: wall
+      now: wall,
+      count: plan.challengers
     });
     let currentRate = 0;
     if (trigger !== "errors") {
-      currentRate = stuckReq
-        ? (stuckReq.loaded > 0 ? 8000 * stuckReq.loaded / Math.max(1, now - stuckReq.startedAt) : 0)
+      // A manual test in the middle of a fetch goes by the host's record: that
+      // the fragment isn't done yet says little about the host.
+      currentRate = stuckReq && !(trigger === "manual" && stuckReq.unmetered)
+        ? routing.inflightRate(stuckReq, now)
         : (hostStats(session, current).est.estimate() || 0);
     }
     const contenders = challengers.map(function (host) { return { host, url: routing.urlFor(rep, host) }; })
@@ -2531,7 +2919,7 @@
       contenders.push({ host: current, url: currentUrl, incumbent: true });
     }
     if (!contenders.length) {
-      concludeRace(session, trigger, [], currentRate, end - start + 1, current, null);
+      concludeRace(session, trigger, [], currentRate, plan, current, null);
       return false;
     }
     session.racing = {
@@ -2540,10 +2928,10 @@
     };
     state.races += 1;
     renderStatus();
-    runRace(contenders, start, end, function (late) {
+    runRace(contenders, start, end, plan.long, function (late) {
       learnFromRace(session, late, true);
     }).then(function (results) {
-      concludeRace(session, trigger, results, currentRate, end - start + 1, current, stuckReq);
+      concludeRace(session, trigger, results, currentRate, plan, current, stuckReq);
     }, function () {
       session.racing = null;
     });
@@ -2553,9 +2941,11 @@
   // Fetch the same bytes from every contender at once and decide as soon as
   // the outcome is known: when the first challenger finishes, or, if the
   // current host is racing too, when it finishes or has taken SWITCH_GAIN
-  // times the winner's time without finishing. Contenders still running then
-  // get another second so their numbers reach history, and are cancelled.
-  function runRace(contenders, start, end, onLate) {
+  // times the winner's time without finishing. In a long race the others get a
+  // moment after the first to finish, since it needn't be the one that holds
+  // the highest rate. Contenders still running at the decision get another
+  // second so their numbers reach history, and are cancelled.
+  function runRace(contenders, start, end, long, onLate) {
     const expected = end - start + 1;
     return new Promise(function (resolve) {
       const t0 = nowMs();
@@ -2597,10 +2987,12 @@
         r.settled = true;
         left -= 1;
         if (!decided) {
-          if (r.incumbent || (r.ok && !incumbent)) {
+          if (r.incumbent || (r.ok && !incumbent && !long)) {
             decide();
           } else if (r.ok && !decideTimer) {
-            decideTimer = setTimeout(decide, Math.max(0, r.ms * routing.SWITCH_GAIN - (nowMs() - t0)));
+            decideTimer = setTimeout(decide, incumbent
+              ? Math.max(0, r.ms * routing.SWITCH_GAIN - (nowMs() - t0))
+              : routing.LONG_RACE_GRACE_MS);
           }
         }
         if (!left) {
@@ -2623,8 +3015,7 @@
           try { if (ctl) { ctl.abort(); } } catch (_) {}
         }, routing.RACE_TIMEOUT_MS);
         fetchRange(c.url, start, end, ctl, function (bytes) {
-          results[i].bytes = bytes;
-          results[i].ms = nowMs() - t0;
+          routing.noteRaceBytes(results[i], bytes, nowMs() - t0);
         }).then(function (r) {
           results[i].status = r.status;
           results[i].bytes = r.bytes;
@@ -2681,8 +3072,10 @@
       if (!r.settled) {
         return;
       }
-      if (r.ok || (r.cut && r.bytes >= 64 * 1024)) {
-        engine.history = routing.recordSample(engine.history, r.host, r.bytes * 8 / 1000 / Math.max(1, r.ms), wall);
+      // A long race can run out of time on a host that is delivering.
+      if (r.ok || r.bytes >= (r.cut ? 64 * 1024 : routing.RACE_BYTES)) {
+        const rateBps = r.sustainedBps > 0 ? r.sustainedBps : r.bytes * 8000 / Math.max(1, r.ms);
+        engine.history = routing.recordSample(engine.history, r.host, rateBps / 1e6, wall);
         session.measured[r.host] = true;
         if (late && r.ok && session.active && r.host !== session.active && !session.fallback) {
           session.fallback = r.host;
@@ -2697,13 +3090,25 @@
     }
   }
 
-  function concludeRace(session, trigger, results, currentRate, raceBytes, current, stuckReq) {
+  function concludeRace(session, trigger, results, currentRate, plan, current, stuckReq) {
     session.racing = null;
     const wall = Date.now();
     const now = nowMs();
     learnFromRace(session, results, false);
-    const challengers = results.filter(function (r) { return !r.incumbent; });
-    const incumbent = results.filter(function (r) { return r.incumbent && r.ok; })[0];
+    if (trigger === "stuck" && stuckReq && stuckReq.unmetered) {
+      // The race took time too. A fetch still unfinished has been slower than
+      // it looked at the start; one that finished meanwhile has a real rate.
+      pullTimings();
+      currentRate = routing.inflightRate(stuckReq, stuckReq.endedAt || now);
+    } else if (trigger === "stuck" && stuckReq && plan.long && !stuckReq.ended) {
+      // The challengers are judged past their ramp, so the current host is
+      // too: it may have come up to speed while the race ran.
+      currentRate = Math.max(currentRate, routing.heldRate(stuckReq.samples, now, 1000));
+    }
+    const raceBytes = plan.bytes;
+    const judged = plan.long ? routing.sustainedResults(results, raceBytes) : results;
+    const challengers = judged.filter(function (r) { return !r.incumbent; });
+    const incumbent = judged.filter(function (r) { return r.incumbent && r.ok; })[0];
     let baseRate = incumbent ? incumbent.bytes * 8000 / Math.max(1, incumbent.ms) : currentRate;
     let verdict;
     if (trigger === "stuck" && !incumbent) {
@@ -2716,7 +3121,21 @@
     } else {
       verdict = routing.raceVerdict(challengers, baseRate, raceBytes);
     }
-    const retryOn = verdict.retryOn || null;
+    // A long race can outlast the fragment it was for. Then the player has
+    // begun the next one on the same host, and that is the one to move. And
+    // starting a large fragment again can take longer than the rest of it.
+    let moving = trigger === "stuck" ? stuckReq : null;
+    let graceMs = 0;
+    if (plan.long) {
+      moving = session.inflight.filter(function (r) {
+        return r.kind === "video" && !r.handed && r.host === current;
+      })[0] || null;
+      const winner = challengers.filter(function (r) { return r.host === verdict.winner; })[0];
+      if (moving && winner) {
+        graceMs = routing.graceInFlight(moving, now, moving === stuckReq ? currentRate : baseRate, raceBytes * 8000 / winner.ms);
+      }
+    }
+    const retryOn = graceMs && moving === stuckReq ? null : verdict.retryOn || null;
     results.forEach(function (r) {
       if (!r.incumbent && r.host !== verdict.switchTo && r.host !== retryOn) {
         session.lost[r.host] = wall;
@@ -2728,9 +3147,12 @@
       from: current,
       currentMbps: round1(baseRate / 1e6),
       stuckMbps: trigger === "stuck" ? round1(currentRate / 1e6) : undefined,
+      // For a fetch that was answered, the most it can have been getting.
+      stuckAtMost: (trigger === "stuck" && stuckReq && stuckReq.unmetered && !!stuckReq.firstByteAt) || undefined,
       contenders: results.map(function (r) {
         return {
           host: r.host, ok: r.ok, ms: Math.round(r.ms), kb: Math.round(r.bytes / 1024),
+          sustainedMbps: r.sustainedBps > 0 ? round1(r.sustainedBps / 1e6) : undefined,
           status: r.status, incumbent: r.incumbent || undefined, cut: r.cut || undefined
         };
       }),
@@ -2763,9 +3185,18 @@
       state.switches += 1;
       zapBadge();
       session.cooldownMs = 0;
-      session.nextRaceAt = now + routing.nextCooldown("switch", session.switches.length);
-      if (trigger === "stuck" && stuckReq) {
-        handTimeout(stuckReq);
+      session.nextRaceAt = now + routing.nextCooldown(plan.heavy && !plan.long ? "recheck" : "switch",
+        session.switches.length);
+      if (graceMs) {
+        // It may finish where it is, but gets no longer than starting it again
+        // on the winner would take.
+        setTimeout(function () {
+          if (!document.hidden && session.active === verdict.switchTo) {
+            handTimeout(moving);
+          }
+        }, graceMs);
+      } else if (moving) {
+        handTimeout(moving);
       }
     } else if (retryOn && stuckReq) {
       // The video stays and only this fragment moves. The next race may
@@ -2794,11 +3225,34 @@
   // routed to the host that just won. A native abort() alone won't do: the
   // loader takes an abort as deliberate and would run both its abort path and,
   // through onloadend, its retry path.
+  //
+  // A fetch is simpler. Aborting it through our own signal makes the player's
+  // fetch() or read() reject while the player's signal stays quiet, and its
+  // loader takes that for a network error and retries at once. In the arm of
+  // the experiment that resumes, it keeps what it had received.
   function handTimeout(req) {
     const xhr = req.xhr;
+    pullTimings();
     // A race can outlast the request: the player's own timeout may have ended
     // it already, and after abort() readyState reads 0, not 4.
-    if (engine.synthetic.disabled || req.retry || req.handed || req.ended || !xhr || xhr.readyState === 4) {
+    if (engine.synthetic.disabled || req.retry || req.handed || req.ended) {
+      return false;
+    }
+    const pending = {
+      slot: req.key + "|" + req.start,
+      endSlot: req.key + "|-" + req.end,
+      deadline: nowMs() + RETRY_WINDOW_MS
+    };
+    if (req.ctl) {
+      req.handed = true;
+      stopWaiting(req);
+      leaveFlight(req);
+      engine.synthetic.used += 1;
+      engine.synthetic.pending = pending;
+      req.ctl.abort();
+      return true;
+    }
+    if (!xhr || xhr.readyState === 4) {
       return false;
     }
     const onTimeout = xhr.ontimeout;
@@ -2816,7 +3270,7 @@
     xhr.onreadystatechange = null;
     try { xhr.abort(); } catch (_) {}
     engine.synthetic.used += 1;
-    engine.synthetic.pending = { slot: req.key + "|" + req.start, deadline: nowMs() + RETRY_WINDOW_MS };
+    engine.synthetic.pending = pending;
     try { onTimeout.call(xhr, progressEvent("timeout")); } catch (_) {}
     try { onEnd.call(xhr, progressEvent("loadend")); } catch (_) {}
     return true;
@@ -3000,11 +3454,19 @@
       activeHost: session.active,
       bufferS: round1(bufferAhead()),
       stalls: session.stalls,
+      loader: { xhr: session.sent.xhr, fetch: session.sent.fetch, cdnFetch: cdnFetchGroup() },
       hosts,
       issued,
       races: session.races.slice(),
       switches: session.switches.slice()
     };
+  }
+
+  // Which arm of Bilibili's cdn_fetch experiment this viewer is in: "2" fetches
+  // fragments, "3" also resumes them, anything else is XHR.
+  function cdnFetchGroup() {
+    const group = root.webAbTest && root.webAbTest.cdn_fetch;
+    return /^\d{1,3}$/.test(String(group)) ? String(group) : null;
   }
 
   function buildDiagnostics() {
@@ -3072,17 +3534,17 @@
   }
 
   // Record one completed media transfer for the active-throughput window. Bytes
-  // are measured at the XHR layer rather than via Resource Timing, because
-  // Bilibili's media CDN omits Timing-Allow-Origin and would report 0
-  // transferSize. Fetch media bodies stay completely untouched; the graph falls
-  // back to buffer health when the player uses fetch.
+  // come from the XHR, or from the response headers of a fetch, and not from
+  // Resource Timing: Bilibili's media CDN omits Timing-Allow-Origin, so it
+  // would report 0. Where fetches can't be timed the chart falls back to
+  // buffer health.
   function recordTransfer(start, end, bytes) {
     if (!(bytes > 0)) {
       return;
     }
-    // On some page loads the player fetches its fragments and only reads the
-    // init and index segments, a few KB each, by XHR. Those don't make the
-    // chart useful, so they don't count as having seen the download.
+    // When the player fetches its fragments, it still reads the init and index
+    // segments, a few KB each, by XHR. Those don't make the chart useful, so
+    // they don't count as having seen the download.
     if (bytes >= FRAGMENT_BYTES) {
       speed.sawBytes = true;
     }
@@ -3180,8 +3642,8 @@
       speed.runs.shift();
     }
 
-    // If playback is clearly advancing but no fragment goes through an XHR,
-    // chart how far ahead the video is buffered instead.
+    // If playback is clearly advancing but no fragment has been measured, chart
+    // how far ahead the video is buffered instead.
     if (playing) {
       speed.activeTicks += 1;
     }
@@ -3774,7 +4236,9 @@
         fastest: function (n) { return "Compared " + n + " servers; this one is fastest"; }
       },
       regions: { overseas: "Overseas", mainland: "Mainland" },
-      vendors: { tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", akamai: "Akamai" },
+      vendors: {
+        tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", baidu: "Baidu Cloud", akamai: "Akamai"
+      },
       switchCount: function (n) { return "Switched servers " + n + (n === 1 ? " time" : " times") + " on this video"; },
       p2pCount: function (n) { return "Kept " + n + " P2P node" + (n === 1 ? "" : "s") + " out of playback"; },
       spdTitle: "Download speed",
@@ -3790,7 +4254,7 @@
       themeLight: "Light", themeDark: "Dark",
       accents: {
         duo: "Blue and pink", navy: "Navy", vermilion: "Vermilion", forest: "Forest and coral",
-        indigo: "Indigo and lavender", wine: "Wine and rose", gold: "Black and gold"
+        indigo: "Indigo and lavender", wine: "Wine and rose"
       },
       fServer: "Server", fWhen: "Apply to", fFixed: "Fixed server", fMcdn: "MCDN",
       selAuto: "Auto (by measurement)", selFixed: "Use a fixed server",
@@ -3827,7 +4291,7 @@
         fastest: function (n) { return "已比较 " + n + " 条线路，当前线路最快"; }
       },
       regions: { overseas: "海外", mainland: "大陆" },
-      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", akamai: "Akamai" },
+      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", baidu: "百度云", akamai: "Akamai" },
       switchCount: function (n) { return "本视频切换了 " + n + " 次线路"; },
       p2pCount: function (n) { return "已避开 " + n + " 个 P2P 节点"; },
       spdTitle: "下载速度",
@@ -3843,7 +4307,7 @@
       themeLight: "浅色", themeDark: "深色",
       accents: {
         duo: "蓝粉", navy: "浅蓝藏青", vermilion: "米底朱红", forest: "森绿珊瑚",
-        indigo: "靛紫薰衣草", wine: "酒红玫粉", gold: "至尊黑金"
+        indigo: "靛紫薰衣草", wine: "酒红玫粉"
       },
       fServer: "服务器", fWhen: "适用范围", fFixed: "固定服务器", fMcdn: "MCDN",
       selAuto: "自动（按实测选择）", selFixed: "使用固定服务器",
@@ -4095,7 +4559,7 @@
       swatch.className = "ba-sw";
       swatch.dataset.accent = key;
       swatch.innerHTML = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\">" +
-        "<circle cx=\"20\" cy=\"20\" r=\"19.5\" fill=\"" + badge.rim + "\" stroke=\"rgba(120,135,150,.45)\"/>" +
+        "<circle cx=\"20\" cy=\"20\" r=\"19.5\" fill=\"" + badge.wave + "\" stroke=\"rgba(120,135,150,.45)\"/>" +
         "<g transform=\"translate(5.6 4.4) scale(1.3)\"><path d=\"" + themes.MARK.up + "\" fill=\"" + badge.up + "\"/>" +
         "<path d=\"" + themes.MARK.down + "\" fill=\"" + badge.down + "\"/></g></svg>";
       swatch.setAttribute("aria-pressed", key === config.accent ? "true" : "false");
@@ -4193,23 +4657,22 @@
       ".ba-toggle{position:relative;display:block;width:40px;height:40px;border:none;border-radius:50%;padding:0;background:none;cursor:pointer;transition:transform .16s ease}",
       ".ba-toggle:hover{transform:translateY(-1px)}",
       ".ba-toggle:active{transform:scale(.94)}",
-      ".ba-toggle svg{display:block;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 1px 1px rgba(20,32,43,.22)) drop-shadow(0 3px 6px rgba(20,32,43,.26))}",
+      ".ba-toggle svg{display:block;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 0 .6px rgba(0,0,0,.35)) drop-shadow(0 1px 3px rgba(0,0,0,.35))}",
       ".ba-up{fill:var(--ba-up)}.ba-down{fill:var(--ba-down)}",
       ".ba-toggle .ba-up{fill:var(--ba-badge-up)}.ba-toggle .ba-down{fill:var(--ba-badge-down)}",
-      ".ba-rim{fill:var(--ba-badge-rim);stroke:var(--ba-badge-rim);stroke-width:3.6;stroke-linejoin:round;transform-origin:10.2px 12px}",
+      ".ba-wave{fill:var(--ba-badge-wave)}",
       // Off, and live pages, which the engine leaves alone: the same shape in
       // grey, so it can't pass for a badge that is working.
-      ".ba-toggle.ba-off .ba-up,.ba-toggle.ba-off .ba-down{fill:#8693a0}.ba-toggle.ba-off .ba-rim{fill:var(--ba-badge-off);stroke:var(--ba-badge-off)}",
+      ".ba-toggle.ba-off .ba-up,.ba-toggle.ba-off .ba-down{fill:#8693a0}.ba-toggle.ba-off .ba-wave{fill:var(--ba-badge-off)}",
       // Comparing servers: an arc circles the badge until the race is over,
       // seconds at most. Stalled or slow: a dot, which stays still.
       ".ba-toggle.ba-testing:before{content:'';position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(transparent 30%,var(--ba-fast));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:ba-spin 1s linear infinite}",
       ".ba-toggle.ba-warn:after{content:'';position:absolute;right:3px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--ba-badge-warn);box-shadow:0 0 0 2px var(--ba-badge-off)}",
       // The video moved to another server: the two pieces part and close once.
-      // The rim grows with them, by as much as keeps all three edges covered.
-      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-rim{animation:ba-part-rim .62s cubic-bezier(.3,.9,.3,1)}",
+      // On the badge they do it inside the outline, so it keeps its shape.
+      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}",
       "@keyframes ba-part-up{38%{transform:translate(-1.1px,-1.9px)}}",
       "@keyframes ba-part-down{38%{transform:translate(.55px,.95px)}}",
-      "@keyframes ba-part-rim{38%{transform:scale(1.183)}}",
       // Hidden by visibility, so it can fade and still can't be reached by the
       // pointer or by Tab while it is closed.
       ".ba-panel{display:flex;visibility:hidden;opacity:0;transform:translateY(8px) scale(.94);transform-origin:calc(100% - 20px) calc(100% + 28px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s .12s;flex-direction:column;position:absolute;right:0;bottom:50px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);border-radius:16px;background:var(--ba-surface);box-shadow:var(--ba-shadow);overflow:hidden;line-height:1.4}",
@@ -4589,9 +5052,6 @@
       closePanel();
     });
 
-    const gradients = document.createElement("div");
-    gradients.innerHTML = themes.GRADIENTS;
-
     [panel, toggle].forEach(function (part) {
       part.addEventListener("animationend", function (event) {
         if (event.animationName === "ba-part-down") {
@@ -4600,7 +5060,6 @@
       });
     });
     shadow.appendChild(style);
-    shadow.appendChild(gradients);
     shadow.appendChild(panel);
     shadow.appendChild(toggle);
     document.documentElement.appendChild(host);
@@ -4650,6 +5109,7 @@
 
   dropLegacyRankings();
   patchJsonParse();
+  watchFetches();
   patchFetch();
   patchXHR();
   patchGlobalPlayInfo("__playinfo__");

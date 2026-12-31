@@ -57,6 +57,39 @@ window.fixture = {
       xhr.onerror = function () { reject(new Error("segment request failed")); };
       xhr.send();
     });
+  },
+
+  // One fragment, requested the way the player's loader does in the cdn_fetch
+  // experiment: fetch with a signal of the player's own, the body read chunk by
+  // chunk, and any error taken for a network error and retried at once. The
+  // retry names the same server, so it only gets anywhere if it is rerouted.
+  fetchSegment: function (url, index) {
+    const signal = new AbortController().signal;
+    const start = (index || 0) * {{segmentBytes}};
+    function attempt(retries) {
+      return fetch(url, {
+        method: "GET",
+        headers: new Headers({ Range: "bytes=" + start + "-" + (start + {{segmentBytes}} - 1) }),
+        credentials: "same-origin",
+        signal: signal
+      }).then(function (response) {
+        const reader = response.body.getReader();
+        let bytes = 0;
+        return reader.read().then(function next(chunk) {
+          if (chunk.done) {
+            return { bytes: bytes, retries: retries };
+          }
+          bytes += chunk.value.byteLength;
+          return reader.read().then(next);
+        });
+      }).catch(function (error) {
+        if (signal.aborted || retries === 3) {
+          throw error;
+        }
+        return attempt(retries + 1);
+      });
+    }
+    return attempt(0);
   }
 };
 </script>

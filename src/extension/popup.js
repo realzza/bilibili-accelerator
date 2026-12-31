@@ -47,7 +47,6 @@
     });
   }
 
-  document.getElementById("gradients").innerHTML = themes.GRADIENTS;
   document.getElementById("mark-up").setAttribute("d", themes.MARK.up);
   document.getElementById("mark-down").setAttribute("d", themes.MARK.down);
   darkScheme.addEventListener("change", applyColors);

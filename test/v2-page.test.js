@@ -307,7 +307,7 @@ test("fixed-server picker offers the candidate pool plus Custom, and no Akamai h
 });
 
 test("fixed-server rows are hidden in auto mode and follow Server in fixed mode", () => {
-  const panel = fixedServerPanel({ selection: "auto", pcdnHost: "upos-sz-mirroraliov.bilivideo.com" });
+  const panel = fixedServerPanel({ selection: "auto", pcdnHost: "upos-sz-mirrorcos.bilivideo.com" });
   assert.equal(panel.fixedField.hidden, true,
     "auto mode overwrites pcdnHost from the ranking, so the picker has nothing to set");
   assert.equal(panel.customField.hidden, true);
@@ -320,9 +320,9 @@ test("fixed-server rows are hidden in auto mode and follow Server in fixed mode"
   panel.selection.dispatch("change");
   assert.equal(panel.fixedField.hidden, false);
   assert.equal(panel.customField.hidden, true, "a listed host needs no address field");
-  assert.equal(panel.hostSelect.value, "upos-sz-mirroraliov.bilivideo.com",
+  assert.equal(panel.hostSelect.value, "upos-sz-mirrorcos.bilivideo.com",
     "switching to fixed keeps the host auto mode was using");
-  assert.equal(panel.config().pcdnHost, "upos-sz-mirroraliov.bilivideo.com");
+  assert.equal(panel.config().pcdnHost, "upos-sz-mirrorcos.bilivideo.com");
 
   panel.selection.value = "auto";
   panel.selection.dispatch("change");
@@ -330,7 +330,7 @@ test("fixed-server rows are hidden in auto mode and follow Server in fixed mode"
 });
 
 test("a saved host outside the pool is restored under Custom", () => {
-  for (const host of ["upos-hz-mirrorakam.akamaized.net", "custom.example.com"]) {
+  for (const host of ["upos-hz-mirrorakam.akamaized.net", "upos-sz-mirrorhw.bilivideo.com", "custom.example.com"]) {
     const panel = fixedServerPanel({ selection: "fixed", pcdnHost: host });
     assert.equal(panel.hostSelect.value, "custom", `${host} is not in the pool`);
     assert.equal(panel.customField.hidden, false);
@@ -387,9 +387,9 @@ test("a typed address is trimmed, saved and restored; a pool host typed in moves
   assert.equal(restored.hostSelect.value, "custom");
   assert.equal(restored.hostInput.value, "custom.example.com");
 
-  panel.hostInput.value = "upos-sz-mirrorhw.bilivideo.com";
+  panel.hostInput.value = "upos-sz-mirrorbos.bilivideo.com";
   panel.hostInput.dispatch("change");
-  assert.equal(panel.hostSelect.value, "upos-sz-mirrorhw.bilivideo.com",
+  assert.equal(panel.hostSelect.value, "upos-sz-mirrorbos.bilivideo.com",
     "a pool host typed by hand shows as that option, as it would after a reload");
   assert.equal(panel.customField.hidden, true);
 });

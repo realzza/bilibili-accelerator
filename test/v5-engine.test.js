@@ -12,6 +12,7 @@ const vm = require("node:vm");
 const COSOV = "upos-sz-mirrorcosov.bilivideo.com";
 const AKAM = "upos-hz-mirrorakam.akamaized.net";
 const ALI = "upos-sz-mirrorali.bilivideo.com";
+const BOS = "upos-sz-mirrorbos.bilivideo.com";
 const HW = "upos-sz-mirrorhw.bilivideo.com";
 const FILE = "/upgcxcode/05/16/42231991605/42231991605-1-30102.m4s";
 const AUDIO = "/upgcxcode/05/16/42231991605/42231991605-1-30280.m4s";
@@ -77,9 +78,85 @@ function loadEngine(opts) {
     }
   }
 
+  // Resource Timing as the browsers report cross-origin media: when a request
+  // started and ended, no sizes. `timing: "none"` is a browser without it.
+  let observer = null;
+  class FakeObserver {
+    constructor(cb) { this.cb = cb; this.queue = []; observer = this; }
+    observe() {}
+    takeRecords() { return this.queue.splice(0); }
+  }
+  function reportTiming(entry) {
+    if (!observer) return;
+    observer.queue.push(entry);
+    setTimeoutF(() => { const list = observer.takeRecords(); if (list.length) observer.cb({ getEntries: () => list }); }, 2);
+  }
+
+  // One fragment fetched by the player, told from a race by its Headers object.
+  const plays = [];
+  function playerFetch(url, init) {
+    const play = { url, host: new URL(url).host, range: init.headers.get("range"), init, startedAt: now, bodyReads: 0, aborted: false };
+    let failFetch, failRead, endRead;
+    const timing = (status) => ({ name: url, startTime: play.startedAt + 1, responseEnd: now, responseStatus: status });
+    play.promise = new Promise((resolve, reject) => {
+      failFetch = reject;
+      play.answer = (status, size) => {
+        const response = {
+          status,
+          headers: { get: (k) => (/^content-length$/i.test(k) ? String(size) : "video/mp4") },
+          get body() {
+            play.bodyReads += 1;
+            return { getReader: () => ({ read: () => new Promise((ok, no) => { endRead = ok; failRead = no; }) }) };
+          }
+        };
+        play.response = response;
+        resolve(response);
+      };
+    });
+    play.finish = () => { reportTiming(timing(206)); endRead({ done: true }); };
+    // A connection that breaks mid-body: Chromium reports it like any other
+    // response, WebKit not at all.
+    play.breakOff = (engine) => { if (engine === "chromium") reportTiming(timing(206)); failRead(new TypeError("network error")); };
+    init.signal.addEventListener("abort", () => {
+      play.aborted = true;
+      reportTiming(timing(0));
+      const error = new Error("aborted");
+      failFetch(error);
+      if (failRead) failRead(error);
+    });
+    plays.push(play);
+    return play.promise;
+  }
+
+  // A race answered over time: [ms since the request, bytes received so far].
+  function curveFetch(curve, wanted, call) {
+    let sent = 0;
+    let step = 0;
+    let stop = null;
+    call.init.signal.addEventListener("abort", () => { call.aborted = true; if (stop) stop(new Error("aborted")); });
+    const startedAt = now;
+    const read = () => new Promise((resolve, reject) => {
+      stop = reject;
+      if (sent >= wanted) { resolve({ done: true }); return; }
+      const point = curve[step];
+      if (!point) { return; }   // nothing more ever comes
+      step += 1;
+      setTimeoutF(() => {
+        const upTo = Math.min(wanted, point[1]);
+        const value = { length: upTo - sent };
+        sent = upTo;
+        resolve({ done: false, value });
+      }, Math.max(0, startedAt + point[0] - now));
+    });
+    return Promise.resolve({ status: 206, headers: { get: () => "video/mp4" }, body: { getReader: () => ({ read, cancel() {} }) } });
+  }
+
   const fetches = [];
   const race = o.race || {};
   function fakeFetch(url, init) {
+    if (init && init.headers instanceof Headers) {
+      return playerFetch(String(url), init);
+    }
     if (o.playview && String(url).includes("/ogv/player/playview")) {
       return Promise.resolve(new Response(JSON.stringify(o.playview), {
         headers: { "content-type": "application/json; charset=utf-8" }
@@ -91,6 +168,9 @@ function loadEngine(opts) {
     const bytes = range ? Number(range[2]) - Number(range[1]) + 1 : 0;
     const call = { url, host, init, aborted: false };
     fetches.push(call);
+    if (spec.curve) {
+      return curveFetch(spec.curve, bytes, call);
+    }
     return new Promise((resolve, reject) => {
       const id = setTimeoutF(() => {
         let sent = false;
@@ -166,6 +246,12 @@ function loadEngine(opts) {
     setInterval: setIntervalF,
     clearInterval: clearF
   };
+  if (o.timing !== "none") {
+    sandbox.PerformanceObserver = FakeObserver;
+  }
+  if (o.webAbTest) {
+    sandbox.webAbTest = o.webAbTest;
+  }
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
   sandbox.addEventListener = () => {};
@@ -216,8 +302,25 @@ function loadEngine(opts) {
     return x;
   }
 
+  // What the player's fetch loader does for one fragment, from core.1193563c.js:
+  // its own abort signal, the body read by nobody else, any rejection a network
+  // error that brings a retry.
+  function playerFetchRequest(url, range, onError) {
+    const ctl = new AbortController();
+    const load = { ctl, done: false };
+    sandbox.fetch(url, {
+      method: "GET", headers: new Headers({ Range: "bytes=" + range }), credentials: "same-origin", signal: ctl.signal
+    }).then((r) => {
+      load.response = r;
+      return r.status === 206 ? r.body.getReader().read() : Promise.reject(new Error("status " + r.status));
+    }).then(() => { load.done = true; }, (error) => { load.error = error; if (onError && !ctl.signal.aborted) onError(load); });
+    load.play = plays[plays.length - 1];
+    return load;
+  }
+
   return {
-    sandbox, api: sandbox.BiliAccelerator, xhrs, fetches, video, document, store, advance, playerRequest,
+    sandbox, api: sandbox.BiliAccelerator, xhrs, fetches, plays, video, document, store, advance, playerRequest,
+    playerFetchRequest, reportTiming,
     parse: (payload) => sandbox.JSON.parse(JSON.stringify(payload))
   };
 }
@@ -467,7 +570,7 @@ test("a synthetic timeout that brings no retry turns them off for the page", asy
 });
 
 test("a retry is never ended early, so the player keeps its own retries", async () => {
-  const env = loadEngine({ race: { [ALI]: { ms: 900, status: 206 }, [AKAM]: { ms: 1000, status: 206 }, [HW]: { ms: 700, status: 206 } } });
+  const env = loadEngine({ race: { [ALI]: { ms: 900, status: 206 }, [AKAM]: { ms: 1000, status: 206 }, [BOS]: { ms: 700, status: 206 } } });
   env.parse(playurl());
   let retry = null;
   await slowStart(env, () => { retry = env.playerRequest(akamUrl(FILE), "5000000-6499999"); });
@@ -484,6 +587,164 @@ test("a retry is never ended early, so the player keeps its own retries", async 
   assert.equal(diag.counters.switches, 2, "the engine still moves on");
   assert.equal(diag.synthetic.used, 1, "but only first attempts are ever ended early");
   assert.equal(retry.timeoutCalls, undefined);
+});
+
+// ---- heavy streams ---------------------------------------------------------
+
+const MIB = 1024 * 1024;
+function heavyPlayurl() {
+  const p = playurl();
+  p.data.dash.video[0].bandwidth = 20000000;
+  return p;
+}
+// Akamai is near and steady at 17 Mbps; the mainland mirrors take over a second
+// for the first megabyte and then carry 60 and 40.
+const NEAR = { curve: [[300, MIB / 2], [500, MIB], [1000, 2 * MIB], [1500, 3 * MIB]] };
+const FAR60 = { curve: [[1200, MIB], [1340, 2 * MIB], [1480, 3 * MIB]] };
+const FAR40 = { curve: [[1300, MIB], [1510, 2 * MIB], [1720, 3 * MIB]] };
+const HEAVY_RACE = { [AKAM]: NEAR, [ALI]: FAR40, [BOS]: FAR60 };
+const HEAVY_RANGE = "5000000-16999999";   // 12 MB, five seconds of video
+
+// The assigned host sends the fragment at 8 Mbps, less than half of what is
+// needed, from a time when nothing is buffered.
+async function heavyStart(env, onTimeout) {
+  const x = env.playerRequest(cosovUrl(FILE), HEAVY_RANGE, onTimeout);
+  for (let i = 1; i <= 10; i += 1) {
+    await env.advance(100);
+    x.progress(i * 100000);
+  }
+  return x;
+}
+
+test("a heavy stream goes to the host that holds the highest rate, not the one that finishes first", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  let retry = null;
+  const x = await heavyStart(env, () => { retry = env.playerRequest(akamUrl(FILE), HEAVY_RANGE); });
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI, BOS], "three hosts");
+  assert.equal(env.fetches[0].init.headers.Range, "bytes=5000000-" + (5000000 + 3 * MIB - 1), "3 MB each");
+  await env.advance(1700);
+
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.session.activeHost, BOS);
+  assert.equal(diag.counters.switches, 1);
+  assert.equal(x.timeoutCalls, 1);
+  assert.equal(hostOf(retry.url), BOS);
+  const seen = {};
+  diag.session.races[0].contenders.forEach((c) => { seen[c.host] = c; });
+  assert.equal(seen[AKAM].sustainedMbps, 16.8);
+  assert.equal(seen[BOS].sustainedMbps, 59.9);
+  assert.ok(seen[BOS].ms > 1400, "and the time it took is still in the report");
+
+  await env.advance(2000);
+  const saved = JSON.parse([...env.store].filter(([k]) => k.startsWith("biliAccelerator.hosts.v1"))[0][1]);
+  assert.ok(saved.hosts[BOS].mbps > 55, "history gets the rate it held");
+  assert.ok(saved.hosts[ALI].mbps > 35, "of the others as well: " + saved.hosts[ALI].mbps);
+});
+
+test("a heavy fragment that is nearly done is left to finish, within a limit", async () => {
+  for (const finishes of [true, false]) {
+    const env = loadEngine({ race: HEAVY_RACE });
+    env.parse(heavyPlayurl());
+    let retry = null;
+    const x = await heavyStart(env, () => { retry = env.playerRequest(akamUrl(FILE), HEAVY_RANGE); });
+    // 32 Mbps from here: at the decision under half of the 12 MB is left, 1.5 s
+    // at that rate, against 1.9 s for all of it from the winner.
+    for (let i = 1; i <= 24; i += 1) {
+      await env.advance(100);
+      x.progress(1000000 + i * 400000);
+      if (env.api.getDiagnostics().counters.switches) break;
+    }
+    assert.equal(env.api.getDiagnostics().session.activeHost, BOS, "the video moves");
+    assert.equal(x.timeoutCalls, undefined, "the fragment stays for now");
+    if (finishes) {
+      await env.advance(1600);
+      x.finish(206, 12000000);
+      await env.advance(5000);
+      assert.equal(x.timeoutCalls, undefined);
+      assert.equal(env.api.getDiagnostics().synthetic.used, 0);
+      assert.equal(hostOf(env.playerRequest(akamUrl(FILE), "17000000-28999999").url), BOS);
+    } else {
+      await env.advance(2500);
+      assert.equal(x.timeoutCalls, 1, "it stopped, and has had as long as starting again takes");
+      assert.equal(hostOf(retry.url), BOS);
+    }
+  }
+});
+
+test("when the slow fragment finishes during a long race, the next one moves", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  // The host is fast enough until near the end of the fragment.
+  const first = env.playerRequest(cosovUrl(FILE), HEAVY_RANGE);
+  for (let i = 1; i <= 29; i += 1) {
+    await env.advance(100);
+    first.progress(i * 400000);   // 32 Mbps
+  }
+  assert.equal(env.fetches.length, 0, "fast enough");
+  for (let i = 0; !env.fetches.length && i < 20; i += 1) {
+    await env.advance(100);
+    first.progress(11600000 + i * 10000);
+  }
+  assert.equal(env.fetches.length, 3, "then it nearly stops");
+  await env.advance(300);
+  first.finish(206, 12000000);
+  let retry = null;
+  const next = "17000000-28999999";
+  const x = env.playerRequest(cosovUrl(FILE), next, () => { retry = env.playerRequest(akamUrl(FILE), next); });
+  assert.equal(hostOf(x.url), COSOV, "the race isn't over");
+  await env.advance(1500);
+  assert.equal(env.api.getDiagnostics().session.activeHost, BOS);
+  assert.equal(first.timeoutCalls, undefined);
+  assert.equal(x.timeoutCalls, 1);
+  assert.equal(hostOf(retry.url), BOS);
+  await env.advance(4000);
+  assert.deepEqual({ ...env.api.getDiagnostics().synthetic }, { used: 1, disabled: false, noRetry: 0 });
+});
+
+test("a host that gets up to speed during a long race keeps the video", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  const x = await heavyStart(env);
+  assert.equal(env.fetches.length, 3);
+  for (let i = 1; i <= 20; i += 1) {
+    await env.advance(100);
+    x.progress(1000000 + i * 540000);   // 43 Mbps
+  }
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.session.races.length, 1);
+  assert.equal(diag.counters.switches, 0, "60 Mbps is not 1.5 times 43");
+  assert.equal(x.timeoutCalls, undefined);
+});
+
+test("a heavy fragment with no first byte gets the short race, and the switch is checked again soon", async () => {
+  const env = loadEngine({ race: { [AKAM]: { ms: 400, status: 206 }, [ALI]: { ms: 1200, status: 206 } } });
+  env.parse(heavyPlayurl());
+  let retry = null;
+  env.playerRequest(cosovUrl(FILE), HEAVY_RANGE, () => { retry = env.playerRequest(akamUrl(FILE), HEAVY_RANGE); });
+  await env.advance(1500);
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI]);
+  assert.equal(env.fetches[0].init.headers.Range, "bytes=5000000-5786431");
+  assert.equal(env.api.getDiagnostics().session.activeHost, AKAM, "the first to answer takes it");
+  // It turns out to hold 12 Mbps, short of what the stream needs.
+  for (let i = 1; i <= 45; i += 1) {
+    await env.advance(100);
+    retry.progress(i * 150000);
+  }
+  assert.ok(env.fetches.length > 2, "the next race starts within 5 s, not after 10");
+  assert.equal(env.fetches[2].init.headers.Range, "bytes=5000000-" + (5000000 + 3 * MIB - 1), "and is a long one");
+});
+
+test("a long race that runs out of time on a host that is delivering doesn't count as its failure", async () => {
+  const slow = { curve: [[1000, MIB / 2], [2000, MIB], [3900, 2 * MIB]] };
+  const env = loadEngine({ race: { [AKAM]: slow, [ALI]: slow, [BOS]: { curve: [] } } });
+  env.parse(heavyPlayurl());
+  await heavyStart(env);
+  await env.advance(4500);
+  const saved = JSON.parse([...env.store].filter(([k]) => k.startsWith("biliAccelerator.hosts.v1"))[0][1]);
+  assert.equal(saved.hosts[ALI].lastFailAt, undefined);
+  assert.ok(saved.hosts[ALI].mbps < 6);
+  assert.ok(saved.hosts[BOS].lastFailAt > 0, "one that sent nothing does");
 });
 
 // A bangumi page fetches the next episode's playurl on an episode change and
@@ -774,4 +1035,340 @@ test("a manual test switches when the current host is 1.5x slower on the same by
   const incumbent = race.contenders.find((c) => c.incumbent);
   assert.equal(incumbent.host, COSOV);
   assert.ok(incumbent.ms >= 600 && incumbent.ms < 1000, "its time is the margin it failed to beat: " + incumbent.ms);
+});
+
+// ---- fragments the player fetches -------------------------------------------
+//
+// In two arms of Bilibili's cdn_fetch experiment the player downloads its
+// fragments with fetch(). Nothing reports their progress, and the body belongs
+// to the player, so the engine works from headers and Resource Timing.
+
+const FAST_RACE = { [ALI]: { ms: 900, status: 206 }, [AKAM]: { ms: 1000, status: 206 } };
+
+// Any entry shows the engine that this browser reports finished requests.
+async function browserReportsTimings(env) {
+  env.reportTiming({ name: "https://s1.hdslb.com/x.js", startTime: 1, responseEnd: 2, responseStatus: 200 });
+  await env.advance(5);
+}
+
+async function fetchFragment(env, start, ms) {
+  const load = env.playerFetchRequest(cosovUrl(FILE), start + "-" + (start + 1499999));
+  await env.advance(40);
+  load.play.answer(206, 1500000);
+  await env.advance(0);
+  await env.advance(ms - 40);
+  load.play.finish();
+  await env.advance(200);
+  return load;
+}
+
+test("fetched fragments are measured without anyone but the player touching the body", async () => {
+  const env = loadEngine({ webAbTest: { cdn_fetch: "3" } });
+  env.parse(playurl());
+  env.playerRequest(cosovUrl(FILE), "0-1849");
+  const loads = [];
+  for (let i = 0; i < 3; i += 1) {
+    loads.push(await fetchFragment(env, 5000000 + i * 1500000, 300));
+  }
+  loads.forEach((load) => {
+    assert.ok(load.done);
+    assert.equal(load.response, load.play.response, "the player got the browser's own response");
+    assert.equal(load.play.bodyReads, 1, "and is the only one that asked for its body");
+  });
+  const { session } = env.api.getDiagnostics();
+  assert.equal(session.hosts[COSOV].requests, 3);
+  assert.equal(session.hosts[COSOV].mb, 4.5);
+  assert.equal(session.hosts[COSOV].mbps, 40, "1.5 MB in 300 ms, up to the last byte and not to when it was reported");
+  assert.equal(session.hosts[COSOV].firstByteMs, 40);
+  assert.deepEqual({ ...session.loader }, { xhr: 1, fetch: 3, cdnFetch: "3" });
+  assert.equal(env.fetches.length, 0, "no race");
+});
+
+test("an overdue fetched fragment is raced, ended early, and resumed on the winner", async () => {
+  const env = loadEngine({ race: FAST_RACE });
+  env.parse(playurl());
+  await browserReportsTimings(env);
+  let retry = null;
+  const load = env.playerFetchRequest(cosovUrl(FILE), "5000000-6499999", () => {
+    // Resuming, the loader asks for what is missing plus 256 bytes to compare.
+    retry = env.playerFetchRequest(akamUrl(FILE), "5399744-6499999");
+  });
+  await env.advance(50);
+  load.play.answer(206, 1500000);
+  await env.advance(0);
+  await env.advance(2000);
+  assert.equal(env.fetches.length, 0, "1.5 MB in 2 s would still be 6 Mbps");
+  await env.advance(1000);
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI]);
+  await env.advance(1000);
+
+  assert.ok(load.play.aborted, "the request itself ended");
+  assert.equal(load.ctl.signal.aborted, false, "but not by the player's signal, so it retries");
+  assert.ok(retry, "the player retried");
+  assert.equal(retry.play.host, ALI, "and the retry went to the winner");
+  let diag = env.api.getDiagnostics();
+  assert.equal(diag.session.activeHost, ALI);
+  assert.equal(diag.session.races[0].trigger, "stuck");
+  assert.equal(diag.session.races[0].stuckAtMost, true);
+  assert.ok(diag.session.races[0].stuckMbps > 3 && diag.session.races[0].stuckMbps < 5, "the most it can have been getting");
+  assert.deepEqual({ ...diag.synthetic }, { used: 1, disabled: false, noRetry: 0 });
+
+  await env.advance(4000);
+  diag = env.api.getDiagnostics();
+  assert.equal(diag.synthetic.noRetry, 0, "a resumed range is recognised by where it ends");
+});
+
+test("an overdue fetched fragment of a heavy stream gets the long race", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  await browserReportsTimings(env);
+  let retry = null;
+  const load = env.playerFetchRequest(cosovUrl(FILE), HEAVY_RANGE, () => {
+    retry = env.playerFetchRequest(akamUrl(FILE), HEAVY_RANGE);
+  });
+  await env.advance(50);
+  load.play.answer(206, 12000000);
+  await env.advance(4300);   // 12 MB in 3.7 s would be 1.3 times the bitrate
+  assert.deepEqual(env.fetches.map((f) => f.host), [AKAM, ALI, BOS]);
+  await env.advance(1800);
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.session.activeHost, BOS);
+  assert.equal(diag.session.races[0].stuckAtMost, true);
+  assert.equal(retry.play.host, BOS);
+});
+
+test("a long race still names the fragment's best host when the player gave up on it first", async () => {
+  const env = loadEngine({ race: HEAVY_RACE });
+  env.parse(heavyPlayurl());
+  await browserReportsTimings(env);
+  for (let i = 0; i < 3; i += 1) {   // 96 Mbps, so the video has no reason to move
+    const done = env.playerFetchRequest(cosovUrl(FILE), (i * 12000000) + "-" + (i * 12000000 + 11999999));
+    await env.advance(40);
+    done.play.answer(206, 12000000);
+    await env.advance(0);
+    await env.advance(960);
+    done.play.finish();
+    await env.advance(200);
+  }
+  env.video.ahead = 1;
+  const range = "36000000-47999999";
+  const load = env.playerFetchRequest(cosovUrl(FILE), range);
+  await env.advance(40);
+  load.play.answer(206, 12000000);
+  await env.advance(0);
+  for (let i = 0; !env.fetches.length && i < 60; i += 1) { await env.advance(100); }
+  assert.equal(env.fetches.length, 3);
+  await env.advance(1000);
+  load.ctl.abort();
+  env.playerFetchRequest(cosovUrl(FILE), range).play.answer(206, 12000000);
+  await env.advance(1200);
+  const race = env.api.getDiagnostics().session.races[0];
+  assert.equal(race.switchTo, null);
+  assert.equal(race.retryOn, BOS, "so the next race isn't held back, and a failure retries there");
+});
+
+test("a race has to beat the most a fetched fragment can have been getting", async () => {
+  // 768 KB in 1.4 s is 4.5 Mbps: better than nothing, not than "at most 3.7".
+  const env = loadEngine({ race: { [ALI]: { ms: 1400, status: 206 }, [AKAM]: { ms: 1500, status: 206 } } });
+  env.parse(playurl());
+  await browserReportsTimings(env);
+  const load = env.playerFetchRequest(cosovUrl(FILE), "5000000-6499999");
+  await env.advance(50);
+  load.play.answer(206, 1500000);
+  await env.advance(0);
+  await env.advance(4500);
+  const diag = env.api.getDiagnostics();
+  assert.equal(diag.counters.races, 1);
+  assert.equal(diag.counters.switches, 0);
+  assert.equal(load.play.aborted, false, "and the request is left to finish");
+});
+
+test("a fetched fragment that gets no answer is raced after a second", async () => {
+  const env = loadEngine({ race: FAST_RACE, timing: "none" });
+  env.parse(playurl());
+  let retry = null;
+  const load = env.playerFetchRequest(cosovUrl(FILE), "5000000-6499999", () => {
+    retry = env.playerFetchRequest(akamUrl(FILE), "5000000-6499999");
+  });
+  await env.advance(2500);
+  assert.ok(load.play.aborted);
+  assert.equal(retry.play.host, ALI);
+  assert.equal(env.api.getDiagnostics().session.activeHost, ALI);
+});
+
+for (const engine of ["chromium", "webkit"]) {
+  test("a fetch that breaks off mid-body is a failure, however " + engine + " reports it", async () => {
+    const env = loadEngine({ race: FAST_RACE });
+    env.parse(playurl());
+    env.video.ahead = 40;
+    for (let i = 0; i < 2; i += 1) {
+      const range = (5000000 + i * 1500000) + "-" + (6499999 + i * 1500000);
+      let retry = null;
+      const load = env.playerFetchRequest(cosovUrl(FILE), range, () => {
+        retry = env.playerFetchRequest(cosovUrl(FILE), range);
+      });
+      await env.advance(40);
+      load.play.answer(206, 1500000);
+      await env.advance(0);
+      await env.advance(100);
+      load.play.breakOff(engine);
+      await env.advance(0);
+      await env.advance(40);
+      retry.play.answer(206, 1500000);
+      await env.advance(0);
+      await env.advance(260);
+      retry.play.finish();
+      await env.advance(200);
+    }
+    const diag = env.api.getDiagnostics();
+    assert.equal(diag.session.hosts[COSOV].errors, 2);
+    assert.equal(diag.session.hosts[COSOV].mb, 3, "only the two retries delivered");
+    assert.equal(diag.session.hosts[COSOV].mbps, 40, "and only they set the rate");
+    await env.advance(500);
+    assert.ok(env.fetches.length > 0, "two failures start a race");
+  });
+}
+
+test("the player's own timeout on an answered fetch counts, and a seek doesn't", async () => {
+  const env = loadEngine();
+  env.parse(playurl());
+  env.video.ahead = 40;
+  const range = "5000000-6499999";
+  const seek = env.playerFetchRequest(cosovUrl(FILE), range);
+  await env.advance(40);
+  seek.play.answer(206, 1500000);
+  await env.advance(0);
+  await env.advance(400);
+  seek.ctl.abort();
+  await env.advance(1);
+  assert.ok(seek.play.aborted, "the player's signal still ends the request");
+  const again = env.playerFetchRequest(cosovUrl(FILE), range);
+  await env.advance(40);
+  again.play.answer(206, 1500000);
+  await env.advance(0);
+  assert.equal(env.api.getDiagnostics().session.hosts[COSOV], undefined, "nothing is held against the host");
+
+  await env.advance(5000);
+  again.ctl.abort();
+  await env.advance(1);
+  env.playerFetchRequest(akamUrl(FILE), range);
+  assert.equal(env.api.getDiagnostics().session.hosts[COSOV].errors, 1);
+});
+
+test("a fetch that fails after a switch is retried on the runner-up, however it failed", async () => {
+  for (const how of ["the player's timeout", "a broken connection", "no answer"]) {
+    const env = loadEngine({ race: { [ALI]: { ms: 700, status: 206 }, [AKAM]: { ms: 1000, status: 206 } } });
+    env.parse(playurl());
+    await slowStart(env);
+    await env.advance(2500);
+    assert.equal(env.api.getDiagnostics().session.activeHost, ALI);
+    await browserReportsTimings(env);
+    env.video.ahead = 40;
+
+    const range = "20000000-21499999";
+    let retry = null;
+    // The player's next URL is its first one again, the host the video left.
+    const load = env.playerFetchRequest(akamUrl(FILE), range, () => { retry = env.playerFetchRequest(cosovUrl(FILE), range); });
+    assert.equal(load.play.host, ALI);
+    await env.advance(40);
+    if (how === "no answer") {
+      await env.advance(2000);
+    } else {
+      load.play.answer(206, 1500000);
+      await env.advance(0);
+      await env.advance(5000);
+    }
+    if (how === "a broken connection") {
+      load.play.breakOff("chromium");
+      await env.advance(1);
+    } else {
+      load.ctl.abort();
+      await env.advance(1);
+      retry = env.playerFetchRequest(cosovUrl(FILE), range);
+    }
+    assert.equal(retry.play.host, AKAM, how + ": not the host that just failed, nor the one the video left");
+    assert.equal(env.api.getDiagnostics().session.hosts[ALI].errors, 1, how + ": counted once");
+
+    await env.advance(40);
+    retry.play.answer(206, 1500000);
+    await env.advance(0);
+    await env.advance(3100);
+    retry.play.finish();
+    await env.advance(200);
+    assert.equal(env.playerFetchRequest(cosovUrl(FILE), "21500000-22999999").play.host, ALI, how + ": the video stays");
+  }
+});
+
+test("an error status on a fetch counts against the host", async () => {
+  const env = loadEngine();
+  env.parse(playurl());
+  const load = env.playerFetchRequest(cosovUrl(FILE), "5000000-6499999");
+  load.play.answer(403, 20);
+  await env.advance(0);
+  await env.advance(1);
+  assert.equal(env.api.getDiagnostics().session.hosts[COSOV].errors, 1);
+});
+
+test("where finished fetches aren't reported, an answered one is never called overdue", async () => {
+  const env = loadEngine({ race: FAST_RACE, timing: "none" });
+  env.parse(playurl());
+  for (let i = 0; i < 2; i += 1) {
+    const start = 5000000 + i * 1500000;
+    const load = env.playerFetchRequest(cosovUrl(FILE), start + "-" + (start + 1499999));
+    await env.advance(40);
+    load.play.answer(206, 1500000);
+    await env.advance(0);
+    await env.advance(8000);
+  }
+  const diag = env.api.getDiagnostics();
+  assert.equal(env.fetches.length, 0);
+  assert.deepEqual(Object.keys(diag.session.hosts).filter((h) => diag.session.hosts[h].requests), [], "and nothing is made up");
+});
+
+test("a fetch that ran while the tab was hidden isn't judged by its age", async () => {
+  const env = loadEngine({ race: FAST_RACE });
+  env.parse(playurl());
+  await browserReportsTimings(env);
+  const load = env.playerFetchRequest(cosovUrl(FILE), "5000000-6499999");
+  await env.advance(40);
+  load.play.answer(206, 1500000);
+  await env.advance(0);
+  env.document.hidden = true;
+  env.document.dispatch("visibilitychange");
+  await env.advance(20000);
+  env.document.hidden = false;
+  env.document.dispatch("visibilitychange");
+  await env.advance(1500);
+  assert.equal(env.fetches.length, 0);
+});
+
+test("the player's cache-warming reads are left out", async () => {
+  const env = loadEngine();
+  env.parse(playurl());
+  env.sandbox.fetch(cosovUrl(FILE), {
+    mode: "cors", cache: "force-cache", credentials: "omit",
+    headers: new Headers({ range: "bytes=0-8000" }), signal: new AbortController().signal
+  });
+  assert.equal(env.api.getDiagnostics().session, null);
+});
+
+test("a manual test of the current server isn't taken for the player's fragment", async () => {
+  const env = loadEngine({ race: { ...FAST_RACE, [COSOV]: { ms: 300, status: 206 } } });
+  env.parse(playurl());
+  await browserReportsTimings(env);
+  env.video.ahead = 40;
+  const load = env.playerFetchRequest(cosovUrl(FILE), "5000000-6499999");
+  await env.advance(40);
+  load.play.answer(206, 1500000);
+  await env.advance(0);
+  await env.advance(1000);
+  assert.ok(env.api.retest());
+  const own = env.fetches.find((f) => f.host === COSOV);
+  assert.ok(own, "nothing is measured yet, so the current server is tested too");
+  env.reportTiming({ name: own.url, startTime: 2045, responseEnd: 2345, responseStatus: 206 });
+  await env.advance(1500);
+  assert.equal(env.api.getDiagnostics().session.hosts[COSOV]?.requests || 0, 0);
+  load.play.finish();
+  await env.advance(200);
+  assert.equal(env.api.getDiagnostics().session.hosts[COSOV].requests, 1);
 });

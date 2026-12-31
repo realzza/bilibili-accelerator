@@ -130,10 +130,24 @@ The VOD player (`core.ba67b466.js`) builds a DASH manifest from the playurl, and
 - **What counts as failure.** No first byte within about 2 s (2.05 s plus 1 s per retry, capped at 20% of the buffer but never under 2 s). No completion within the total timeout, which the loader sets as `xhr.timeout` before `send()`: 10 s plus 3 s per retry, capped at 60% of the buffer, never under 5 s. Any 4xx, 5xx or network error.
 - **Retry.** Up to 3 retries per fragment, the dash.js default, not overridden. The retry goes out immediately unless the failure came within 50 ms of the request, which the loader reads as being offline and answers with a delay.
 - **Buffer.** It fills to 70–80 s ahead (`bufferAheadToKeep`), which takes seconds on a warm host.
-- **Requests.** One `XMLHttpRequest` per fragment, `Range` in a header, and every handler (`onload`, `onloadend`, `ontimeout`, `onerror`, `onabort`, `onprogress`) assigned as a property before `send()`.
+- **Requests.** One `XMLHttpRequest` per fragment for most viewers, or one `fetch` per fragment for some (see [Fragments by fetch](#fragments-by-fetch)). By XHR: `Range` in a header, and every handler (`onload`, `onloadend`, `ontimeout`, `onerror`, `onabort`, `onprogress`) assigned as a property before `send()`.
 - **Playurl.** A page that ships `window.__playinfo__` hands it to the player. Every other playurl the player requests itself, through one class (`HttpPlayUrl`) and its bundled axios: an `XMLHttpRequest` with no `responseType`, `responseText` read in `onloadend`, then `JSON.parse`. Seen on a video page that had no inline playurl, on moving to another video without a page load, and for the home page's hover preview, in Chromium and WebKit. Logged in, it also happens at page load when the inline playurl was issued for another quality than the one the viewer has saved: the player sets the inline one aside and requests its own (`qn=120` in the run that showed it). Changing quality among the representations a playurl already lists requests nothing. So a playurl that arrives by XHR reaches the extension where the player parses it, and the XHR hook leaves response bodies alone. `core.147ce847.js`, which replaced `core.ba67b466.js` on 2026-10-13, has the same request code.
 
 A host that answers quickly and then trickles trips none of these. A cold `mirroraliov` answers a warm connection in 30 ms and then sends the body at 1–2 Mbps. With auto quality, dash.js lowers the quality. With a fixed quality, the buffer drains until the video stops.
+
+### Fragments by fetch
+
+Since `core.2720edfa.js` the player can download fragments with `fetch` instead of XHR. Read from the source of that build and of `core.1193563c.js`, whose fetch loaders are the same apart from minified names, and checked in Chromium and WebKit:
+
+- **What decides it.** An A/B experiment called `cdn_fetch`. Its group is in `window.webAbTest`, which the server fills in the page's HTML: `"2"` fetches fragments, `"3"` fetches them and resumes a broken one, anything else is XHR. The group comes with an experiment sample id, so it belongs to the visitor and not to the page load. A first request without cookies gets no groups at all.
+- **Who can be in it.** The player reads its experiments only when its language is unset or `zh-Hans`. An `/en/` page always uses XHR.
+- **How common it is.** Not known. Three fresh signed-out visitors with a `zh-CN` browser, all on 2026-12-30 from one network, got groups 3, 3 and 1. A test browser starts as a new visitor each time, which is why the same video fetched its fragments on some loads and not on others. For a real viewer it is the same on every load until the experiment changes. Typing `webAbTest.cdn_fetch` in the console of a video page shows the group, and the report has it under `session.loader`.
+- **What it covers.** Video and audio fragments. Init and index segments stay on XHR, so an extension that only watches XHRs sees a few requests of 1–2 KB and nothing else.
+- **How it fails over.** Any rejection of `fetch()` or of a body read that the player didn't ask for counts as a network error, and the retry goes out at once to the next URL. Group 3 keeps the bytes it had and asks for the rest, starting 256 bytes back, with the same end of range. The first-byte and total timeouts are the same as for XHR and work by aborting.
+
+There is a second, unrelated use of `fetch`. On a page with an inline playurl the player warms the cache with eight small reads (`cache: "force-cache"`, up to 300 KB of video and 150 KB of audio) before it starts. The engine ignores those.
+
+The media hosts send no `Timing-Allow-Origin`. A Resource Timing entry for a fragment therefore has no sizes and no time for the first byte, but `startTime` and `responseEnd` are real, and the entry arrives about 2 ms after the last byte in both engines. `Content-Length` is readable from the response.
 
 ### Two ways to end a request early
 
@@ -143,6 +157,8 @@ A switch only helps if the fragment the player is waiting for moves too. Two way
 - **A synthetic timeout.** Detach the player's handlers from that request, abort it natively, then call the player's own `ontimeout` and `onloadend`. To the loader this is a timeout like any other: status 0, the retry path, the next URL. On the real player in Chromium (logged in, 1080P+ HEVC, a 2.96 MB fragment on `mirrorcosov`) the retry went out 1 ms later, playback resumed, and no error was shown. In that run the retry went to the player's next URL, `mirrorakam`, which then missed the player's own first-byte deadline; under this design it would have gone to the winner of a race. The technique uses no browser feature beyond `abort()`, so it should behave the same in Safari, where it is guarded by a retry self-check (see [Decisions](#decisions)). The document-start iframe harness used for live rooms can't run the player in WebKit, where the frame's media requests go out without a `Referer`.
 
 A native `abort()` alone won't do. The loader treats an abort as intentional, and would run both its abort path and, through `onloadend`, its retry path.
+
+A fetch is easier to end. The request goes out with a signal of the extension's own, linked to the player's. Aborting ours rejects the player's `fetch()` or `read()` while the player's own signal stays quiet, so its loader takes it for a network error and retries at once.
 
 ## Design
 
@@ -163,7 +179,9 @@ A session is one video on one page: a playurl payload for one `cid`, plus any la
 - H is an issued host: use that issued URL unchanged. It is the only way to reach `mirrorakam`.
 - H is a pool mirror: take an issued UPOS URL (here, `mirrorcosov`'s) and swap the host.
 
-**Candidates** are the issued hosts plus the pool mirrors `mirrorali`, `mirrorhw`, `tf-all-hw`, `tf-all-tx`, `mirrorcos`, `mirroraliov` and `mirrorhwov`. The pool keeps both tiers; a dead or slow host sinks through history, not through the order of a list.
+**Candidates** are the issued hosts plus the pool mirrors `mirrorcosov`, `mirrorali`, `mirrorbos`, `mirror08c`, `tf-all-hw`, `mirrorcos` and `tf-all-tx`. The pool keeps both tiers; a slow host sinks through history, not through the order of a list.
+
+The pool was revised on 2026-12-30. Checked from US West, `mirroraliov` answers a swapped path with 403, `mirrorhwov` doesn't resolve, and `mirrorhw` redirects to a host outside `bilivideo.com`. `mirrorbos` (Baidu) and `mirror08c` (Huawei) took their place; both served every file tried. A viewer whom Bilibili assigns to one of the three removed hosts still has it as a candidate, through its issued URL. `mirror14b` was as fast but stays out, because `classify()` treats it as PCDN.
 
 **The required rate** is the bitrate of the highest-quality video representation the player has requested in this session. Using the highest keeps auto quality from hiding a slow host: if a host pushes dash.js down to 720P, the session still judges it against 1080P+.
 
@@ -171,11 +189,27 @@ A session is one video on one page: a playurl payload for one `cid`, plus any la
 
 **Passive.** The XHR hook already sees every media request. With `setRequestHeader` (to read `Range`) and a `progress` listener added, it records for each request the host, representation, range, bytes, time to first byte and time to completion. Goodput per host and session comes from video fragments only, each timed from send to its last byte. Audio fragments are about 40 KB and mostly first-byte time, so they would read as a slow host; they count toward errors but not goodput. The estimate follows Shaka Player's rules: a fragment under 16 KB doesn't count on its own, nothing is trusted before 128 KB in total, and a fast and a slow average (2 s and 5 s half-lives) are kept and the lower one used, so the estimate falls quickly and recovers slowly.
 
-**In flight.** For the video fragment currently loading, `progress` events give the bytes so far and the rate over the last second, and from those a predicted finish.
+**Fetched fragments** are measured from the outside. The body belongs to the player: it is never cloned, wrapped or read, because Safari may throttle a second reader in a background tab and hold up playback. The size comes from `Content-Length`, the first byte from the moment `fetch()` resolves, and the last byte from the Resource Timing entry. A connection that breaks partway has an ordinary entry in Chromium and none in WebKit, so a finished fetch is counted 150 ms late, and not at all if the player asks for the same range again in that time; that is recorded as a failure. In a browser that reports no timings, fetched fragments aren't measured and the speed card shows the buffer instead.
+
+**In flight.** For the video fragment currently loading by XHR, `progress` events give the bytes so far and the rate over the last second, and from those a predicted finish. A fetch reports no progress. What is known is that it hasn't finished, so its rate is at most its size divided by the time so far.
 
 **Buffer.** `video.buffered` ahead of `currentTime`.
 
 **Race**, only when a trigger fires. Fetch the first 768 KB of the fragment in flight (all of it if shorter), or of the bytes right after the last completed fragment if nothing is in flight, from two challengers in parallel, with the page's native `fetch` so the request carries the page's `Referer`. The race is decided as soon as its outcome is known: when the first challenger finishes. Contenders still running get another second so their numbers reach history, then are cancelled; one that finishes in that second becomes the fallback. Each race costs at most 1.5 MB. The requests use `credentials: "omit"`, like the player's own, which should let the browser reuse the connection for the player's retry; the winner's edge will also hold the start of the range by then. The race is timed from request start to completion, which is what the player pays, not from the headers.
+
+**A long race**, for a stream over 12 Mbps. On a new connection 768 KB is mostly TCP slow start: a mainland mirror delivers it at about 5 Mbps and then carries 30 to 80. An ordinary stream is fine on whichever host wins that. A cold 4K stream isn't: Akamai, which is near, wins and then holds 15 to 20 Mbps against the 17 to 28 the video needs. Medians in Mbps on a file with almost no views (2026-12-30, 06:00–07:00 Beijing, three or four rounds each):
+
+| host | setup | first 0.75 MB | 2–3 MB | next 6 MB, warm |
+| --- | --- | --- | --- | --- |
+| Akamai (issued) | 69 ms | 9.9 | 31 | 27 |
+| `mirrorcosov` (issued) | 138 ms | 7.0 | 11 | 3.5 |
+| `mirrorbos` | 613 ms | 5.0 | 81 | 66 |
+| `mirrorali` | 593 ms | 5.2 | 51 | 30 |
+| `tf-all-hw` | 796 ms | 4.2 | 71 | 33 |
+| `mirror08c` | 744 ms | 6.8 | 70 | 27 |
+| `mirrorcos` | 1043 ms | 3.5 | 37 | 28 |
+
+So a race for a heavy stream reads 3 MB from three challengers and compares the rate each held after its first megabyte. It is decided one second after the first challenger finishes, or sooner if all have, because the first to finish needn't be the fastest. A host cut off by the 4 s limit counts if it got 512 KB past the first megabyte. The race costs at most 9 MB. A request that has received nothing gets the short race, since it can't wait, and so does a fragment under 2 MB.
 
 ### Initial selection
 
@@ -190,6 +224,7 @@ There is no probe at page load and no stored ranking.
 | trigger | condition | why |
 | --- | --- | --- |
 | stuck fragment | a video fragment in flight on the video's host will finish after the buffer runs out, with 2 s to spare, and has run for at least 0.5 s or 128 KB; or it has had no first byte for 1 s with under 3 s buffered. Each request is raced at most once | a stall is about to happen or already has |
+| overdue fragment (fetch only) | a video fragment that was answered has taken over a second, its rate is at most 1.3× the required one, and it has already taken as long as the buffer will last, with 2 s to spare | a fetch gives no other sign that it is slow |
 | sustained shortfall | goodput over the last 4 MB or 8 s of transfer is under 1.2× the required rate, and less than 30 s is buffered | the buffer can't grow on this host |
 | errors | two failed requests on the active host within 30 s | the host is failing, not slow |
 
@@ -197,11 +232,15 @@ Seeks, startup and `waiting` events are not triggers by themselves. Stalls are r
 
 ### Choosing the next host
 
-The challengers are the two best candidates by history that haven't failed twice in this session or lost a race in the last minute. The other issued host (`mirrorakam` or `mirrorcosov`) is always one of them until it has carried at least 128 KB in this session, since it is the player's own alternative and is sometimes the best. A host with no history counts as the lower median of the measured ones, so it never outranks a host already measured as good, and hosts that failed within the hour go last. One challenger in five is drawn at random from the rest, so history keeps learning.
+The challengers are the two best candidates by history (three in a long race) that haven't failed twice in this session or lost a race in the last minute. The other issued host (`mirrorakam` or `mirrorcosov`) is always one of them until it has carried at least 128 KB in this session, since it is the player's own alternative and is sometimes the best. A host with no history counts as the lower median of the measured ones, so it never outranks a host already measured as good, and hosts that failed within the hour go last. In one race out of five the last challenger is drawn at random from the rest, so history keeps learning.
 
 Before any history exists every host ties, and ties go to mainland mirrors. Bilibili assigns one overseas edge per region, so the overseas mirrors it did not issue see little of that region's traffic and are cold, while a mainland mirror sits next to origin and holds every file. That is a statement about Bilibili's assignment, not about where the viewer is.
 
 The winner becomes the active host if it delivered the race bytes in at most two-thirds of the time the current host needs for the same bytes at its present rate. Otherwise nothing changes and the result goes into history. The race runs on a fresh connection and understates a mainland mirror's warm speed, so it isn't asked to prove the new host keeps up; the new host's own traffic answers that afterwards. The host being left rests for a minute like any loser, and the rate it was delivering goes into history.
+
+A long race compares sustained rates on both sides. The challengers' is what they held after the first megabyte; the stuck request's is what it got over the last second of the race, if that is more than its average, since it may have been in slow start when the race began.
+
+For an overdue fetch the present rate is that upper limit, taken again when the race ends. The challenger has to beat the most the current host can have been delivering, so an unclear race leaves the video where it is.
 
 For a stuck fragment, the current host's present rate is the better of the stuck request's rate and the host's estimate from its completed fragments, unless the host already failed or hung within the last 30 s. One request that hangs on a host that has been keeping up is a bad connection, not a bad host: about one connection in ten to a mainland mirror takes 3 to 6 s to set up. The fragment itself still goes to the winner whenever the winner beats the stuck request; only the video stays (see [Making a switch take effect](#making-a-switch-take-effect)).
 
@@ -213,7 +252,11 @@ From the moment of a switch, every media request of the session, audio and video
 
 If the trigger was a stuck fragment, and that request is a first attempt (a range not requested before in this session), it gets a synthetic timeout. The player retries at once, the retry is routed to the winner, and the winner's edge already holds the start of the range. Only first attempts are ended this way: the player allows three retries per fragment, and the extension uses at most one of them.
 
-If `ontimeout` isn't a function on the request, as with a future player that uses `fetch` or `addEventListener`, no request is ended early. The switch then takes effect when the player's own timeout fires or the fragment completes.
+A fragment of a heavy stream is 7 to 19 MB, and starting it again can take longer than the rest of it. After a long race it is ended at once only if the winner, at the rate it held, would deliver all of it before the current host delivers what is left. Otherwise it stays, for no longer than starting again would take, and is ended then if it still hasn't finished. The video moves either way. If the fragment finished while the race ran, the one the player has begun since is treated the same way.
+
+A fetched fragment is ended through its abort signal instead, under the same rule and with the same check that the retry comes. In group 3 the retry keeps what had arrived.
+
+If `ontimeout` isn't a function on an XHR, as with a future player that uses `addEventListener`, no request is ended early. The switch then takes effect when the player's own timeout fires or the fragment completes.
 
 When a race moves only the stuck fragment, the fragment gets the same synthetic timeout, and for the next 3 s every request of the session goes to the winner: the player sends its retry to the next URL in its own list, which may not be the winner. After that the video is routed to the host it was on, and a request that fails there retries on the winner. The player keeps using its next URL after a timeout, so without this the video would move anyway. The hang counts as an error on that host, so a second hang or failure within 30 s moves the video.
 
@@ -222,14 +265,14 @@ A request that fails on the active host is routed away from it on retry, to the 
 ### Staying put
 
 - A new host's sustained rate is judged after 8 s of transfer or 4 MB. Before that, only errors and stuck fragments count against it.
-- After a switch there is no new race for 10 s, and each further switch in the session doubles the wait (10, 20, 40 s).
+- After a switch there is no new race for 10 s, and each further switch in the session doubles the wait (10, 20, 40 s). When a heavy stream was moved by a short race the wait starts at 3 s, because 768 KB doesn't show which host will carry it.
 - At most four switches per session. After that the engine starts no races of its own; only 测试其他线路 can still move the video.
 - A quality change keeps the active host, and its traffic is measured like any other.
 - If no candidate is left to race, a race changes nothing and the next one waits longer, up to two minutes.
 
 ### History
 
-Per region (by time zone), in `localStorage` under `biliAccelerator.hosts.v1.`: per host, an average of race results and of the rate a host was delivering when a switch left it, with a three-day half-life, a sample count, and the time of the last failure.
+Per region (by time zone), in `localStorage` under `biliAccelerator.hosts.v1.`: per host, an average of race results (the sustained rate, after a long race) and of the rate a host was delivering when a switch left it, with a three-day half-life, a sample count, and the time of the last failure.
 
 History only orders challengers. It never picks the active host without a race, and a host with no history still gets tried (see [Choosing](#choosing-the-next-host)).
 
@@ -243,11 +286,13 @@ Each host record also keeps one average per Beijing time band: night (00–08), 
 - **改写 Akamai** applies to fixed selection only. In auto, the issued Akamai URL is a candidate like any other and is measured.
 - **还在卡？再加把劲** goes. It saved force mode for good after one stall and reloaded the page. In its place, 测试其他线路 starts one race and saves nothing (see [Decisions](#decisions)).
 
-Removed from the auto path: `scheduleProbe` and `probeHost`, the `biliAccelerator.rank.*` cache, `rotateTarget` and `rotateCursor`, `recovery.avoidHost`, `enrichBackups`, and the use of `config.pcdnHost` as a runtime target. The old rank keys are deleted at boot, and a schema bump (4) resets a saved auto `pcdnHost`. `rankHosts` stays in core for the live-room work, which plans to rank race results with it.
+Removed from the auto path: `scheduleProbe` and `probeHost`, the `biliAccelerator.rank.*` cache, `rotateTarget` and `rotateCursor`, `recovery.avoidHost`, `enrichBackups`, and the use of `config.pcdnHost` as a runtime target. The old rank keys are deleted at boot, and a schema bump (4) resets a saved auto `pcdnHost`. A second bump (5) replaces the saved pool and, under auto, a `pcdnHost` that names one of the three removed hosts. A server the viewer picked under fixed selection stays, and the picker shows it under 自定义. `rankHosts` stays in core for the live-room work, which plans to rank race results with it.
 
 ### Diagnostics and panel
 
-The report gains a `session` block that carries no URL beyond a bare host: the issued hosts per representation, the required rate, per host the requests, bytes, goodput and median first-byte time, every race (contenders, bytes, times, and the switch or retry it led to) and every switch (from, to, trigger, the rate it left). The synthetic-timeout counters sit beside the block.
+The report gains a `session` block that carries no URL beyond a bare host: the issued hosts per representation, the required rate, per host the requests, bytes, goodput and median first-byte time, every race (contenders, bytes, times, `sustainedMbps` for a host that got far enough, and the switch or retry it led to) and every switch (from, to, trigger, the rate it left). The synthetic-timeout counters sit beside the block.
+
+`session.loader` says how the player sent its media requests (`xhr` and `fetch`, counted) and the visitor's `cdn_fetch` group. A race over a fetch that had been answered carries `stuckAtMost: true`, meaning its `stuckMbps` is an upper limit and not a measured rate.
 
 The panel says what was measured and what was done:
 
@@ -279,6 +324,7 @@ Hosts are named by region and cloud, not by hostname, and the host Bilibili assi
 | failure | handling |
 | --- | --- |
 | the player changes its loader | synthetic timeouts are skipped unless `ontimeout` is a function property; routing and measurement don't depend on it |
+| the browser doesn't report when a fetch finished | fetched fragments aren't measured and none is judged overdue; one that gets no answer at all is still raced |
 | a synthetic timeout confuses the player | at most one per range; a second hang on the same host within 30 s switches instead, and after four switches the engine starts no races of its own |
 | mainland connection setup fails | the race filters it out; two failures mark the host failed for the session |
 | signed URLs expire | the player fetches a new playurl, and the session table is rebuilt from it |
@@ -287,6 +333,8 @@ Hosts are named by region and cloud, not by hostname, and the host Bilibili assi
 
 ## Not doing
 
+- **Watching the player's reads of a fetched body.** It would show a slow fragment about 1.5 s sooner, but it means standing between the player and its data.
+- **Forcing `cdn_fetch` to XHR.** Setting the group before the player reads it takes a few lines (the real-player test below set it the other way). It also takes the viewer out of Bilibili's experiment, and stops working on the day fetch becomes the only loader.
 - **Racing every fragment on two hosts.** It would follow the fastest host fragment by fragment, and double both the viewer's traffic and Bilibili's origin pulls.
 - **Reordering `backupUrl` instead of routing.** The player only moves on errors and timeouts, so a better order doesn't help with a slow host.
 - **A standing preference for either tier.** In the tables above each tier wins, depending on the video and the hour.
@@ -307,11 +355,13 @@ The maintainer delegated these on 2026-09-27. Each follows from the measurements
 
 Where the code refines the design above, and why:
 
-- **Races are decided at the first finisher**, not after a grace period. In the first real-page run the 300 ms grace was half the time between detecting a stuck fragment and the player's retry completing.
+- **Short races are decided at the first finisher**, not after a grace period. In the first real-page run the 300 ms grace was half the time between detecting a stuck fragment and the player's retry completing.
 - **A stuck fragment moves the video only against the host's own record** (see [Choosing](#choosing-the-next-host)). In a Chromium run on a cold 4K video, `mirrorcos` had delivered 41 MB at 16.8 Mbps when one fragment got no first byte with under 3 s buffered. The stuck request's rate was 0, so any finisher won, and the video moved to `tf-all-tx`, which had taken 2.2 s for 768 KB: a third switch in a minute, for one bad connection. The fragment still needed rescuing; the video didn't need to move.
 - **Stuck detection looks only at requests on the video's host.** A retry sent to another host for a moment, after a failure or a hang, had been judged as if it were the video's host being slow.
 - **A race can outlast the request it was for.** The engine notices a missing first byte after 1 to 1.5 s, the player gives up on it at about 2 s, and a race against mainland mirrors takes up to 2.2 s. If the player's own timeout ends the request first, the engine hands it no second timeout (after `abort()` the request reads `readyState` 0, which the first check missed), and the error that timeout records is not held against the host as an earlier failure: it is the same hang. Either way the next race may start 3 s later, so a second hang still moves the video; in the first real-page test of this path the long no-switch cooldown had applied instead.
-- **Unknown hosts score as the lower median and ties go to mainland mirrors** (see [Choosing](#choosing-the-next-host)). The pool's order would otherwise have made `mirroraliov`, the worst host for US viewers, every new viewer's first choice.
+- **A long race can outlast the fragment it was for.** In the first measured runs of the finished build a fragment slowed near its end, the race for it concluded a second after it had arrived, and the player had already begun the next one on the old host. Nothing ended that one, and it ran into the player's 5 s timeout. The fragment that is in flight when the race ends is the one that gets moved now.
+- **Same range again means the last one failed.** The player loads one fragment of a kind at a time, so a new fetch closes the one before it. That happens before the new fetch is routed: a retry is often the first sign that its host failed, and it has to go to another one, as an XHR's retry does. If it asks for the same range (or, in group 3, the same end of range), the earlier one is recorded as failed. The exception is one the player aborted within 4.5 s. The player's own total timeout is never under 5 s, so that was a seek.
+- **Unknown hosts score as the lower median and ties go to mainland mirrors** (see [Choosing](#choosing-the-next-host)). The order of the pool at the time would otherwise have made `mirroraliov`, the worst host for US viewers, every new viewer's first choice.
 - **A host counts as measured only after 128 KB.** The player fetches init and index segments of a few KB from both issued hosts; counting those as measurements kept Akamai out of the first challenger slot.
 - **The engine ticks only after a video fragment has been requested, only on player pages, and never in a hidden tab.** Home-page hover previews load playurls too.
 - **The required rate only goes up within a video.** It is the highest video bitrate the player has requested, so auto quality can't hide a slow host by stepping down. A viewer who lowers the quality by hand is still judged against the higher one, which can cost an extra race; bounded by the cooldowns.
@@ -322,7 +372,7 @@ Where the code refines the design above, and why:
 
 ## Validation so far
 
-- `src/core/routing.js` holds the decisions as pure functions (20 tests in `test/routing.test.js`). `test/v5-engine.test.js` drives the page script end to end with an XHR shaped like the player's loader, a fake clock, a `<video>` with a buffer, and races (20 tests). The suite runs 115 tests.
+- `src/core/routing.js` holds the decisions as pure functions (28 tests in `test/routing.test.js`). `test/v5-engine.test.js` drives the page script end to end with an XHR and a fetch shaped like the player's loaders, a fake clock, a `<video>` with a buffer, and races (47 tests). The suite runs 169 tests, and `browser/smoke.spec.js` runs 20 more against a mock page in Chromium and in WebKit, two of them on fetched fragments.
 - **Chromium, real player, logged in, highest quality**, with the assigned host made slow by pointing the page's playurl at `mirroraliov` (1–2 Mbps for any file from this network). Two runs on two cold videos:
 
 | | run 1 (1080P, 1.6–2 MB fragments) | run 2 (720P, 1–1.7 MB fragments) |
@@ -337,17 +387,36 @@ Where the code refines the design above, and why:
 - Control: the first attempt at run 1 happened in a background tab, where the engine stands aside by design. With the same slow host, the player sat at a startup stall for about 13 s, fetching a 2 MB fragment at 2.1 Mbps.
 - On the same cold video with the real assignment (`mirrorcosov`, 4.6 Mbps against 3.2 needed, around 08:00 Beijing), the engine did not race, as intended.
 - **A fragment that hangs on a host that keeps up** (Chromium, logged in, a popular video at 4K, build `6d6fc71`). Right after a seek to an unbuffered position, the harness sent one video fragment to an unroutable address (192.0.2.1), so it got no first byte. In three runs the race judged the host on its record (`mirrorcosov` at 181 and 67 Mbps, Akamai at 28 Mbps) and moved only the fragment: no switch, and the panel kept 原生线路. When the race finished before the player's 2 s timeout, the synthetic timeout sent the retry to the winner (Akamai, 768 KB in 380 ms) and playback resumed 2.5 s after the seek. When the player's timeout finished first, the engine handed no second timeout and the player's own retry went through. Two errors on one host within 30 s still moved the video, by the errors trigger. A hang with more than 3 s buffered is left to the player's timeout, which moves that representation to the next URL in its list.
+- **Fetched fragments, real player** (2026-12-30, Playwright's Chromium and WebKit, signed out, `BV1pJ2yzcEjX`, one load each, 0.3 Mbps required). The group was set to 3 before the player read it, and the first video fragment of 128 KB or more was held without an answer. The race started 1.3 s later in Chromium and 1.1 s in WebKit. The player retried on the winner within 160 ms and 370 ms of the start of the race, and went on from there: one early ending each, one retry each, no error shown, and a buffer of 20 and 30 s at the end of the run.
+- **Fetched fragments, Bilibili's fetch loader on a mock page.** The loader was cut from `core.1193563c.js` and given 1.5 MB fragments of a 3.75 Mbps stream, with an assigned host that answers at once and then sends 1.1 Mbps. The first fragment was ended after 2.7 s with 364 KB received, resumed on the winner from there, and was complete and byte for byte right at 3.0 s. The next ones took 0.3 s each. The two engines gave the same result. Without this change nothing was raced, and the first fragment waited for the player's own total timeout (10 s in this setup) and was complete at 10.1 s. The player then moved to its next URL by itself, which was a fast one here. A host that is too slow for the stream but finishes each fragment inside the timeout is never left that way.
+- **The long race, on a stand-in for the player** (2026-12-30, 16:06–16:21 PST, 08:06–08:21 Beijing). The stand-in downloads like the player, with its fragment length, timeouts and retries, and decodes nothing. The bytes are real and had not been requested before, from files with almost no views, cut into fragments for a 20 Mbps stream. The build before this change and the one after it took turns. Each run started, played for up to 20 s and then seeked to an unbuffered position:
+
+| | before | after |
+| --- | --- | --- |
+| Chromium, XHR: runs | 5 | 5 |
+| time stalled in the first 20 s of playback | 6.5–10 s in every run | none in any run |
+| seek until it plays | 6.6 and 8.0 s; not within 15 s in the other three | 2.4 s (1.5–3.2) |
+| finished fragments, Mbps | 7.7 (5.5–10.9) | 32 (28–43) |
+| start | 7.4 s (6.0–16.1) | 6.5 s (5.3–7.6) |
+| Chromium, `fetch`: time stalled | 15 and 10 s | none in four runs |
+| WebKit, XHR: time stalled | 10 and 10 s | none in two runs |
+
+  Starting is hardly faster: the first fragment is most of the way in by the time the race is over. At 8 Mbps the race is the short one as before, and two runs each way differed only by chance, including one 2.9 s stall with the new build after Akamai hung on a fragment.
 - Safari: the maintainer tested the installed build and found no functional problems. `synthetic.noRetry` in the report shows whether the synthetic timeout ever failed there.
 
 ## Reproducing
 
-- The measurement scripts behind the tables, one for a terminal at logged-out qualities and one for a logged-in tab at the account's highest quality, are in PR #38's history rather than the repository. Neither writes a URL or query string into its results.
+- The measurement scripts behind the tables, one for a terminal at logged-out qualities and one for a logged-in tab at the account's highest quality, are in PR #38's history rather than the repository. Neither writes a URL or query string into its results. The ones behind the long race, with the stand-in and a longer report, are on the branch [`claude/speed-limit-694652`](https://github.com/realzza/bilibili-accelerator/tree/claude/speed-limit-694652/scripts/research).
 - The iframe harness runs a build, or a test hook, at document start on a real video page: fetch the page's HTML with credentials, insert the script at the top of `<head>`, and `document.write` the result into a full-viewport same-origin iframe. It works in Chromium. In WebKit the frame's media requests go out without a `Referer` and fail, so Safari needs the build installed.
-- The player facts come from `s1.hdslb.com/bfs/static/player/main/core.ba67b466.js`: the fragment loader and its timeouts are in the `HTTPLoader` and `XHRLoader` factories, and the retry defaults in `MediaPlayerModel`.
+- Bilibili answered 412 after about a dozen automated page loads in a session. The mock page in `browser/` covers most of what a real one would.
+- The player facts come from `s1.hdslb.com/bfs/static/player/main/core.ba67b466.js`, and those about fetch from `core.2720edfa.js` and `core.1193563c.js`: the fragment loader and its timeouts are in the `HTTPLoader` and `XHRLoader` factories, and the retry defaults in `MediaPlayerModel`.
 
 ## Limits
 
 - One network, US West. Viewers in Japan, Southeast Asia or Europe may get other hosts assigned; history is what adapts to that.
 - Peak hours in China aren't in these tables.
-- The synthetic timeout is verified in Chromium only; in Safari it is guarded by the retry self-check.
+- The long race has run on the stand-in, not on the real player with the extension installed, and not in Safari itself. The three removed mirrors were checked from US West only.
+- The synthetic timeout is verified in Chromium only; in Safari it is guarded by the retry self-check. Ending a fetch early is verified in Chromium and in Playwright's WebKit, not in Safari itself.
+- A fetched fragment that is answered and then trickles is noticed later than one loaded by XHR: after its size divided by 1.3× the required rate, about 2.5 s for 1.5 MB at 3.75 Mbps, against about 1 s.
+- Whether signed-in viewers get the `cdn_fetch` experiment hasn't been checked.
 - Several per-host numbers are single samples. They show large gaps, not calibrated thresholds. The 1.2×, 1.3× and two-thirds factors are starting points, to be tuned from field reports.
