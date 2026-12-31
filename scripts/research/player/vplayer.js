@@ -106,6 +106,45 @@
       });
     }
 
+    // The same through fetch(), as Bilibili's cdn_fetch experiment does it in
+    // group 2: its own abort signal, the same timeouts, and any rejection
+    // brings a retry on the next URL.
+    function fetchFragment(index, epoch) {
+      const start = opts.base + index * fragBytes;
+      const end = start + fragBytes - 1;
+      return new Promise((resolve) => {
+        async function attempt(retry) {
+          if (st.stop || epoch !== st.epoch) { return resolve(false); }
+          const ctl = new AbortController();
+          const t0 = now();
+          const bufMs = ahead() * 1000;
+          let why = "";
+          const end_ = (reason) => () => { why = reason; ctl.abort(); };
+          const total = setTimeout(end_("timeout"), Math.max(5000, bufMs > 0 ? Math.min(10000 + 3000 * retry, 0.6 * bufMs) : 10000 + 3000 * retry));
+          const first = setTimeout(end_("first-byte"), Math.max(2000, bufMs > 0 ? Math.min(2050 + 1000 * retry, 0.2 * bufMs) : 2050 + 1000 * retry));
+          st.current = { abort: end_("dropped") };
+          try {
+            const r = await fetch(urls[urlIndex % urls.length], { method: "GET", headers: new Headers({ Range: "bytes=" + start + "-" + end }), credentials: "same-origin", signal: ctl.signal });
+            clearTimeout(first);
+            let bytes = 0;
+            const reader = r.body.getReader();
+            for (let c = await reader.read(); !c.done; c = await reader.read()) { bytes += c.value.length; }
+            if (r.status !== 206 || bytes !== fragBytes) { throw new Error("status " + r.status + ", " + bytes + " bytes"); }
+            clearTimeout(total);
+            st.log.push({ i: index, at: Math.round(t0 - st.startedAt), ms: Math.round(now() - t0), mbps: +(fragBytes * 8 / 1000 / (now() - t0)).toFixed(1), host: host(r.url) });
+            st.bytes += fragBytes; resolve(true);
+          } catch (e) {
+            clearTimeout(first); clearTimeout(total);
+            if (why === "dropped") { return resolve(false); }
+            st.log.push({ i: index, at: Math.round(t0 - st.startedAt), why: why || String(e && e.message || e), ms: Math.round(now() - t0), url: urlIndex % urls.length });
+            urlIndex += 1;
+            if (retry < 3) { attempt(retry + 1); } else { setTimeout(() => attempt(0), 1000); }
+          }
+        }
+        attempt(0);
+      });
+    }
+
     async function fill(epoch) {
       let i = Math.floor(st.pos / FRAGMENT_S);
       let arrived = 0;
@@ -124,7 +163,7 @@
               deadlineAt: () => now() + Math.max(0, j * FRAGMENT_S - st.pos) * 1000, ahead, signal: st.abort.signal })
               .then((n) => { st.bytes += n || fragBytes; st.log.push({ i: j, at: Math.round(t0 - st.startedAt), ms: Math.round(now() - t0), mbps: +(fragBytes * 8 / 1000 / (now() - t0)).toFixed(1) }); return true; },
                 (e) => { if (epoch === st.epoch && !st.stop) { st.log.push({ i: j, why: String(e && e.message || e), ms: Math.round(now() - t0) }); } return false; })
-            : xhrFragment(j, epoch);
+            : (opts.fetch ? fetchFragment : xhrFragment)(j, epoch);
           running.set(j, job.then((ok) => { running.delete(j); if (ok && epoch === st.epoch) { st.done.add(j); arrived += 1; } }));
         }
         if (running.size) { await Promise.race(running.values()); } else { await sleep(50); }

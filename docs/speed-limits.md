@@ -1,6 +1,6 @@
 # How fast can it go, and where it stops
 
-> Research, December 2026. Nothing here ships: the scripts are in `scripts/research/`, the prototypes in `scripts/research/proto/`.
+> Research, December 2026. This branch holds the report, the scripts (`scripts/research/`) and the prototypes (`scripts/research/proto/`). The better race and the new pool have since been built into the extension in [PR 59](https://github.com/realzza/bilibili-accelerator/pull/59); see [As built](#as-built). Splitting a fragment over several connections and the longer timeout stayed prototypes.
 >
 > Measured on 2026-12-30, 14:05–15:16 PST (06:05–07:16 Beijing, off-peak there) from one network in US West, on Wi-Fi. Host speed changes with the hour in China and with the viewer's region, so read the tables as one afternoon in one place.
 
@@ -14,7 +14,7 @@ For popular videos, and for cold ones up to 1080P60, the extension is fast enoug
 4. **Several connections buy two to three seconds more** at the start of such a video, at the price of standing in for the player's requests. On a popular video they buy nothing.
 5. **The bottleneck is never the local line** (530 Mbps here). In order: an overseas edge relaying from origin (2–30 Mbps), slow start over a 0.2 s round trip, and what a mirror gives one connection (25–100 Mbps).
 
-The recommendation is to ship 3 and leave 4 out; see [Recommendation](#recommendation).
+The recommendation was to ship 3 and leave 4 out; see [Recommendation](#recommendation).
 
 ## The local line is not the limit
 
@@ -53,9 +53,9 @@ Three limits show in it, in the order they bite.
 
 The second point also means the engine's 768 KB race, which runs on new connections, measures slow start: it reads about 5 Mbps from hosts that go on to carry 30–65.
 
-### The candidate pool is out of date
+### The candidate pool was out of date
 
-Three of the eight mirrors in the pool no longer serve this network. `mirroraliov` answers 403 (checked on three files), `mirrorhwov` doesn't resolve, and `mirrorhw` redirects to a host outside `bilivideo.com`, which the browser follows (14–28 Mbps). A race that draws one of the first two has one challenger left. Four hosts that aren't in the pool serve every file tried and are among the fastest: `mirrorbos`, `mirror14b`, `mirror08c` and `estgoss`.
+Three of the eight mirrors in the pool of 0.5.2 no longer serve this network. `mirroraliov` answers 403 (checked on three files), `mirrorhwov` doesn't resolve, and `mirrorhw` redirects to a host outside `bilivideo.com`, which the browser follows (14–28 Mbps). A race that draws one of the first two has one challenger left. Four hosts that weren't in it serve every file tried and are among the fastest: `mirrorbos`, `mirror14b`, `mirror08c` and `estgoss`.
 
 ## Several connections
 
@@ -184,7 +184,7 @@ Both native seeks went the same way: the player gave up the first fragment after
 
 ## Prototypes
 
-All four are separate files, loaded after or around the unchanged build. None is wired into the extension.
+All four are separate files, loaded after or around the unchanged build of the time.
 
 | part | file | what it does | size | keeps one connection per fragment |
 | --- | --- | --- | --- | --- |
@@ -228,13 +228,36 @@ The first step removes the stalls. On videos this heavy, splitting then takes ab
 3. **Don't ship splitting.** It makes the extension a downloader that stands in for the player's requests. What it adds after the better race is about two seconds at the start of an unwatched 4K video. That is a change of positioning, so it is the maintainer's call; the prototype is here if the answer changes.
 4. **Don't chase the last factor of two.** BTR's core is the fastest thing measured here on cold videos. Matching it means matching its size.
 
+## As built
+
+PR 59 has the better race and a pool with `mirrorbos` and `mirror08c`. It differs from the prototype in four ways.
+
+- **`mirror14b` is not in the pool.** The extension already treats it as PCDN and would rewrite requests on their way to it.
+- **The player's timeout is untouched**, as recommended. The prototype measured above had raised it.
+- **The current host is judged past its own ramp too**, by what the fragment got over the last second of the race.
+- **The fragment moved is the one in flight when the race ends.** Without the longer timeout this mattered: a race could end just after the slow fragment had arrived, and the next one, already begun on the old host, ran into the player's 5 s timeout. The first three-second stalls in the finished build came from that.
+
+Measured 16:06–16:21 PST (08:06–08:21 Beijing) at 20 Mbps, in turns with the build of PR 58, on files not used before:
+
+| | before | after |
+| --- | --- | --- |
+| Chromium, XHR: runs | 5 | 5 |
+| time stalled in the first 20 s of playback | 6.5–10 s in every run | none in any run |
+| seek until it plays | 6.6 and 8.0 s; not within 15 s in the other three | 2.4 s (1.5–3.2) |
+| useful rate, Mbps | 7.7 (5.5–10.9) | 32 (28–43) |
+| start | 7.4 s (6.0–16.1) | 6.5 s (5.3–7.6) |
+| Chromium, `fetch`: time stalled | 15 and 10 s | none in four runs |
+| WebKit, XHR: time stalled | 10 and 10 s | none in two runs |
+
+The start is about 1.5 s slower than the prototype's 4.9 s. Most of these files were assigned to Akamai, which delivers the first fragment at 13–20 Mbps, so it is nearly complete when the race ends. Most of the earlier ones were on `mirrorcosov`, which is slow enough that the fragment is worth starting again.
+
 ## Not measured
 
 - Evening peak in China (18:00–24:00 there, 02:00–08:00 PST). Mainland mirrors may be slower then, and the gaps in these tables may not hold.
 - Any other network or region.
 - BTR as installed, with its own player or its compatibility mode. Only its download core ran, on the stand-in.
 - The better race itself on the real player (only the host it picked), and anything in Safari. WebKit here is Playwright's build.
-- Fragments the player downloads with `fetch`. Bilibili assigns visitors to groups in an experiment, `window.webAbTest.cdn_fetch`; in groups 2 and 3 the player uses `fetch`, and the build measured here doesn't switch hosts for them ([PR 58](https://github.com/realzza/bilibili-accelerator/pull/58) adds that). Every number here is for XHR: the stand-in only uses XHR, and on the real page `webAbTest` had no `cdn_fetch` entry and the 4K fragments were logged going out by XHR.
+- Fragments the player downloads with `fetch`, except in [As built](#as-built). Bilibili assigns visitors to groups in an experiment, `window.webAbTest.cdn_fetch`; in groups 2 and 3 the player uses `fetch`, and the build measured here doesn't switch hosts for them ([PR 58](https://github.com/realzza/bilibili-accelerator/pull/58) adds that). Every other number here is for XHR, and on the real page `webAbTest` had no `cdn_fetch` entry and the 4K fragments were logged going out by XHR.
 - Audio, HDR and 8K. The stand-in loads video fragments only.
 - With two to five rounds in most cells, a difference under about a third means little.
 
@@ -249,6 +272,8 @@ node parallel.mjs play.json cold2 samehost 4                  # 1, 2, 4, 8 conne
 node parallel.mjs play.json cold3 multihost 4                 # several hosts
 node player.mjs --play play.json --videos a,b,c --mbps 20 --rounds 4 \
   --methods native,ours,ours+pool+lift+race,ours+pool+split   # playback; --browser webkit, --btr dir
+node player.mjs --play play.json --videos d,e --rounds 2 \
+  --builds old=a.js,new=b.js --methods old,new,old+fetch,new+fetch   # two builds, XHR and fetch
 node summary.mjs player.jsonl                                 # the tables
 node proto/split.check.mjs                                    # offline
 ```

@@ -24,6 +24,8 @@ const methods = arg("methods", "native,ours,multi,btr").split(",");
 const out = arg("out", "player.jsonl");
 const btrDir = arg("btr", "");
 const build = arg("build", path.join(here, "../../dist/extension/bili-accelerator.page.js"));
+// --builds old=a.js,new=b.js compares builds: each name becomes a method.
+const builds = Object.fromEntries(arg("builds", "").split(",").filter(Boolean).map((x) => x.split("=")));
 const FILL_S = Number(arg("fill", 20));
 const SEEKS = arg("seeks", "40").split(",").map(Number);
 const REGION = Math.ceil((SEEKS[SEEKS.length - 1] + 20) * RATE / 8);
@@ -66,7 +68,7 @@ async function run(method, slot) {
   const proto = (n) => ({ path: path.join(here, "proto", n + ".js") });
   await context.addInitScript("window.__baNativeFetch = window.fetch;");
   if (parts.includes("pool")) { await context.addInitScript(proto("pool")); }
-  if (parts[0] === "ours") { const code = fs.readFileSync(build, "utf8"); await context.addInitScript({ content: parts.includes("race") ? patchRace(code) : code }); }
+  if (parts[0] === "ours" || builds[parts[0]]) { const code = fs.readFileSync(builds[parts[0]] || build, "utf8"); await context.addInitScript({ content: parts.includes("race") ? patchRace(code) : code }); }
   for (const n of ["lift", "split"]) { if (parts.includes(n)) { await context.addInitScript(proto(n)); } }
   const page = await context.newPage();
   const conns = {};
@@ -85,7 +87,11 @@ async function run(method, slot) {
   }
   const playinfo = { code: 0, data: { quality: 120, dash: { duration: p.duration, video: [{ id: 120, bandwidth: RATE, codecs: rep.codecs, baseUrl: urls[0], backupUrl: urls.slice(1) }], audio: [] } } };
   await page.route(PAGE, (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: fs.readFileSync(path.join(here, "player/page.html"), "utf8").replace("/*PLAYINFO*/null", () => JSON.stringify(playinfo).replace(/</g, "\\u003c")) }));
+  await page.route(PAGE + "seen.json", (r) => r.fulfill({ contentType: "application/json", body: "{}" }));
   await page.goto(PAGE);
+  // The engine judges fetched fragments only in a browser it has seen report a
+  // finished request. A real page has loaded dozens by the time it plays.
+  await page.evaluate((u) => fetch(u).then((r) => r.text()), PAGE + "seen.json");
   await page.unroute(PAGE);
   await page.addScriptTag({ path: path.join(here, "player/vplayer.js") });
   if (method === "btr") {
@@ -96,7 +102,7 @@ async function run(method, slot) {
   const swap = (h) => { const u = new URL(upos); u.host = (/^tf-/.test(h) ? "upos-" : "upos-sz-") + h + ".bilivideo.com"; return u.toString(); };
   const lanes = MAINLAND.map((h) => ({ url: swap(h), streams: 2 }));
   const res = await page.evaluate(async ({ method, urls, base, bitrate, lanes, FILL_S, SEEKS }) => {
-    const opts = { urls, base, bitrate, bufferTarget: 25 };
+    const opts = { urls, base, bitrate, bufferTarget: 25, fetch: method.split("+").includes("fetch") };
     if (method === "btr") { opts.loader = window.createBtrLoader(urls); opts.window = 3; }
     if (method.startsWith("multi")) { opts.loader = window.createMultiLoader({ lanes }); opts.window = 1; }
     const pl = window.VPlayer.createPlayer(opts);
