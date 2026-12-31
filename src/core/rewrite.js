@@ -38,8 +38,7 @@
     "vermilion",
     "forest",
     "indigo",
-    "wine",
-    "gold"
+    "wine"
   ]);
   // The accents of 0.3.0 to 0.5.2, each mapped to the theme closest to it.
   const FORMER_ACCENTS = Object.freeze({

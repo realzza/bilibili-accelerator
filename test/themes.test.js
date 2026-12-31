@@ -93,8 +93,8 @@ function loadContentScript(stored) {
 test("a setting saved in the panel reaches the extension's own copy", () => {
   const script = loadContentScript({ enabled: true, lang: "zh" });
   assert.deepEqual(script.posted, [{ __biliAccel: "config", config: { enabled: true, lang: "zh" } }]);
-  script.fromPage({ enabled: false, lang: "en", accent: "gold" });
-  assert.deepEqual(script.saved(), { enabled: false, lang: "en", accent: "gold" });
+  script.fromPage({ enabled: false, lang: "en", accent: "wine" });
+  assert.deepEqual(script.saved(), { enabled: false, lang: "en", accent: "wine" });
 });
 
 test("the extension takes only the settings its popup shows, in the form it knows", () => {

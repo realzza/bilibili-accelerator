@@ -263,12 +263,11 @@ test("an accent from an earlier version shows as the theme that replaced it", as
   await page.locator("#ba-adv-toggle").click();
   const colors = page.locator(".ba-swatches");
   await expect(colors.getByRole("button", { name: "Navy", exact: true })).toHaveAttribute("aria-pressed", "true");
-  const gold = colors.getByRole("button", { name: "Black and gold" });
-  await gold.click();
-  await expect(gold).toHaveAttribute("aria-pressed", "true");
-  // Gold is painted with gradients, which only resolve inside the panel's own tree.
-  expect(await badge(page).locator(".ba-down").evaluate((piece) => getComputedStyle(piece).fill)).toContain("#ba-gold");
-  expect(await page.locator("#bili-accelerator-button").evaluate((host) => !!host.shadowRoot.getElementById("ba-gold"))).toBe(true);
+  const wine = colors.getByRole("button", { name: "Wine and rose" });
+  await wine.click();
+  await expect(wine).toHaveAttribute("aria-pressed", "true");
+  expect(await badge(page).locator("path").evaluateAll((paths) => paths.map((path) => getComputedStyle(path).fill)))
+    .toEqual(["rgb(255, 230, 237)", "rgb(122, 21, 55)", "rgb(229, 95, 135)"]);
 });
 
 test.describe("in a Chinese browser", () => {

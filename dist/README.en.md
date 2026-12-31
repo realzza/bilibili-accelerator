@@ -56,7 +56,7 @@ It works as installed. Click the icon in the lower-right corner to see the curre
 | Test other servers | Appears when a video stalls or its server is too slow, and compares servers right away |
 | Server | Picks by measurement by default; can be fixed to one server |
 | Stop bandwidth sharing | Keeps the page from using your upload bandwidth for P2P. Off by default; takes effect after a reload |
-| Colors | Seven sets; the icon and the panel change together |
+| Colors | Six sets; the icon and the panel change together |
 
 The icon shows for a few seconds when a page opens, then fades. It returns when the video changes servers or stalls, or when you move the pointer to the lower-right corner. In web fullscreen only the pointer brings it back.
 
@@ -80,7 +80,7 @@ Regional licensing, a damaged source file, or a fault in your own network.
 
 ## Releases
 
-**v0.6.0**: a new icon, a redesigned panel and seven color themes. The speed curve is colored by server, and the icon fades when nothing needs attention. High-bitrate videos such as 4K now choose a server by its sustained speed, from a renewed list. Switching now also works for viewers whose player Bilibili has moved to downloading with fetch.
+**v0.6.0**: a new icon, a redesigned panel and six color themes. The speed curve is colored by server, and the icon fades when nothing needs attention. High-bitrate videos such as 4K now choose a server by its sustained speed, from a renewed list. Switching now also works for viewers whose player Bilibili has moved to downloading with fetch.
 
 <details>
 <summary>Earlier versions</summary>

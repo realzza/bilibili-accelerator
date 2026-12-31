@@ -38,8 +38,7 @@
     "vermilion",
     "forest",
     "indigo",
-    "wine",
-    "gold"
+    "wine"
   ]);
   // The accents of 0.3.0 to 0.5.2, each mapped to the theme closest to it.
   const FORMER_ACCENTS = Object.freeze({
@@ -1482,90 +1481,72 @@
   // server that keeps up and the lower one for a server that doesn't, and the
   // panel uses the theme's two colours in the same sense.
 
-  // Paths in a 24-unit box. `outline` is the uncut button: the badge's rim
-  // follows it, so the rim stays closed where the wave meets the edge.
+  // Paths in a 24-unit box. `wave` fills the cut on the badge. It lies under
+  // the two pieces and ends flush with the button's edge. Beneath the pieces it
+  // keeps half a unit away from that edge, or its colour would fringe them.
   // docs/assets/logo.svg holds the full-size drawing.
   const MARK = Object.freeze({
     up: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L14.06 7.29A.42 .42 0 0 1 14.22 7.87L14.09 8.08A3.03 3.03 0 0 1 11.57 9.6A5.08 5.08 0 0 0 7.44 11.98A3.03 3.03 0 0 1 4.87 13.41L4.62 13.41A.42 .42 0 0 1 4.2 12.99Z",
     down: "M4.2 15.88A.42 .42 0 0 1 4.62 15.46L4.87 15.46A5.08 5.08 0 0 0 9.18 13.07A3.03 3.03 0 0 1 11.64 11.64A5.08 5.08 0 0 0 15.87 9.11L15.99 8.89A.42 .42 0 0 1 16.57 8.74L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z",
-    outline: "M4.2 4.72A1.8 1.8 0 0 1 6.9 3.16L19.51 10.44A1.8 1.8 0 0 1 19.51 13.56L6.9 20.84A1.8 1.8 0 0 1 4.2 19.28Z"
+    wave: "M4.2 12.99L4.7 12.3L13.5 7.55L14.06 7.29L16.57 8.74L16.4 9.3L11.6 13.8L4.7 16.9L4.2 15.88Z"
   });
-
-  const CHAMPAGNE = "url(#ba-champagne) #f4dfa6";
-  const GOLD = "url(#ba-gold) #c2963f";
 
   // Pairs are [light panel, dark panel].
   //   fast   switches and the chart while the server keeps up
   //   slow   the chart while it doesn't; both are 3:1 or better on the panel
-  //   act    fill of the action button, 4.5:1 or better against `on`
-  //   badge  rim, upper and lower piece; the same on every page
+  //   act    fill of the action button, 4.5:1 or better against ON
+  //   badge  the wave between the pieces, the upper and the lower piece; the
+  //          same on every page, so the wave has to set the pieces apart on
+  //          light and dark ones alike
   const THEMES = Object.freeze({
     duo: {
       fast: ["#0091cc", "#22b8f0"], slow: ["#e8557f", "#ff86a6"], act: ["#007db0", "#22b8f0"],
-      badge: { rim: "#ffffff", up: "#0b98d8", down: "#f2557f" }
+      badge: { wave: "#ffffff", up: "#0b98d8", down: "#f2557f" }
     },
     navy: {
       fast: ["#14295c", "#d5ecfb"], slow: ["#1a86d3", "#4aa8f0"],
-      badge: { rim: "#d5ecfb", up: "#14295c", down: "#1784d0" }
+      badge: { wave: "#d5ecfb", up: "#14295c", down: "#1784d0" }
     },
     vermilion: {
       fast: ["#1d1a18", "#fbf1e3"], slow: ["#e5431f", "#ff7f5a"],
-      badge: { rim: "#fbf1e3", up: "#1d1a18", down: "#f04a24" }
+      badge: { wave: "#fbf1e3", up: "#1d1a18", down: "#f04a24" }
     },
     forest: {
       fast: ["#0f6b54", "#5fd6b0"], slow: ["#e05a43", "#ff8f7a"],
-      badge: { rim: "#e3f3ea", up: "#0f6b54", down: "#e8624b" }
+      badge: { wave: "#e3f3ea", up: "#0f6b54", down: "#e8624b" }
     },
     indigo: {
       fast: ["#33256e", "#dcd2ff"], slow: ["#8364ec", "#a48cff"],
-      badge: { rim: "#ebe5ff", up: "#33256e", down: "#8364ec" }
+      badge: { wave: "#ebe5ff", up: "#33256e", down: "#8364ec" }
     },
     wine: {
       fast: ["#7a1537", "#ffd3df"], slow: ["#e0557f", "#ff86a8"],
-      badge: { rim: "#ffe6ed", up: "#7a1537", down: "#e55f87" }
-    },
-    // Black and gold: metallic pieces, gold on the buttons, a near-black dark
-    // panel, and a redder warning dot, because amber is too close to gold.
-    // Each gradient carries a flat colour to fall back on.
-    gold: {
-      fast: ["#0e0e0f", "#f4dfa6"], slow: ["#9c7628", "#cba04a"], on: ["#f4dfa6", "#17140c"],
-      mark: [["#0e0e0f", GOLD], [CHAMPAGNE, GOLD]],
-      badge: { rim: "#0e0e0f", up: CHAMPAGNE, down: GOLD },
-      warn: "#e4502a",
-      darkSurface: { "--ba-surface": "#0e0e0f", "--ba-hair": "#2b2922" }
+      badge: { wave: "#ffe6ed", up: "#7a1537", down: "#e55f87" }
     }
   });
 
   const ON = ["#ffffff", "#10161c"];
   const WARN = "#e8910c";
 
-  // The gradients `gold` paints with. They have to be in the same document or
-  // shadow tree as the shapes that use them.
-  const GRADIENTS = "<svg width=\"0\" height=\"0\" style=\"position:absolute\" aria-hidden=\"true\"><defs>" +
-    "<linearGradient id=\"ba-champagne\" x1=\".25\" y1=\".07\" x2=\".75\" y2=\".93\"><stop stop-color=\"#fff3cf\"/><stop offset=\"1\" stop-color=\"#ecd08a\"/></linearGradient>" +
-    "<linearGradient id=\"ba-gold\" x1=\".41\" y1=\".01\" x2=\".59\" y2=\".99\"><stop stop-color=\"#e0b24e\"/><stop offset=\"1\" stop-color=\"#a87c2c\"/></linearGradient>" +
-    "</defs></svg>";
-
   // The theme as CSS custom properties, for a light or a dark panel.
   function colors(key, dark) {
     const theme = Object.prototype.hasOwnProperty.call(THEMES, key) ? THEMES[key] : THEMES.duo;
     const i = dark ? 1 : 0;
-    const mark = theme.mark ? theme.mark[i] : [theme.fast[i], theme.slow[i]];
-    return Object.assign({
+    return {
       "--ba-fast": theme.fast[i],
       "--ba-slow": theme.slow[i],
       "--ba-act": (theme.act || theme.fast)[i],
-      "--ba-on": (theme.on || ON)[i],
-      "--ba-up": mark[0],
-      "--ba-down": mark[1],
-      "--ba-badge-rim": theme.badge.rim,
+      "--ba-on": ON[i],
+      "--ba-up": theme.fast[i],
+      "--ba-down": theme.slow[i],
+      "--ba-badge-wave": theme.badge.wave,
       "--ba-badge-up": theme.badge.up,
       "--ba-badge-down": theme.badge.down,
-      "--ba-badge-warn": theme.warn || WARN
-    }, dark ? theme.darkSurface : null);
+      "--ba-badge-warn": WARN
+    };
   }
 
-  return { MARK, THEMES, GRADIENTS, colors };
+  return { MARK, THEMES, colors };
 });
 
 (function installBiliAccelerator(root) {
@@ -1697,10 +1678,9 @@
   // --ba-down, the badge with its own pair.
   const MARK_PIECES = "<path class=\"ba-up\" d=\"" + themes.MARK.up + "\"/>" +
     "<path class=\"ba-down\" d=\"" + themes.MARK.down + "\"/>";
-  // The mark 1.5 times larger inside the 40px badge, on a rim that follows
-  // the outline of the uncut play button.
-  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(2.6 1.9) scale(1.5)\">" +
-    "<path class=\"ba-rim\" d=\"" + themes.MARK.outline + "\"/>" + MARK_PIECES + "</g></svg>";
+  // The mark 1.8 times larger inside the 40px badge, its cut filled with a wave.
+  const BADGE_SVG = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\"><g transform=\"translate(-.9 -1.6) scale(1.8)\">" +
+    "<path class=\"ba-wave\" d=\"" + themes.MARK.wave + "\"/>" + MARK_PIECES + "</g></svg>";
 
   const CHEVRON = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='COLOR' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")";
 
@@ -4263,7 +4243,7 @@
       themeLight: "Light", themeDark: "Dark",
       accents: {
         duo: "Blue and pink", navy: "Navy", vermilion: "Vermilion", forest: "Forest and coral",
-        indigo: "Indigo and lavender", wine: "Wine and rose", gold: "Black and gold"
+        indigo: "Indigo and lavender", wine: "Wine and rose"
       },
       fServer: "Server", fWhen: "Apply to", fFixed: "Fixed server", fMcdn: "MCDN",
       selAuto: "Auto (by measurement)", selFixed: "Use a fixed server",
@@ -4316,7 +4296,7 @@
       themeLight: "浅色", themeDark: "深色",
       accents: {
         duo: "蓝粉", navy: "浅蓝藏青", vermilion: "米底朱红", forest: "森绿珊瑚",
-        indigo: "靛紫薰衣草", wine: "酒红玫粉", gold: "至尊黑金"
+        indigo: "靛紫薰衣草", wine: "酒红玫粉"
       },
       fServer: "服务器", fWhen: "适用范围", fFixed: "固定服务器", fMcdn: "MCDN",
       selAuto: "自动（按实测选择）", selFixed: "使用固定服务器",
@@ -4568,7 +4548,7 @@
       swatch.className = "ba-sw";
       swatch.dataset.accent = key;
       swatch.innerHTML = "<svg viewBox=\"0 0 40 40\" aria-hidden=\"true\">" +
-        "<circle cx=\"20\" cy=\"20\" r=\"19.5\" fill=\"" + badge.rim + "\" stroke=\"rgba(120,135,150,.45)\"/>" +
+        "<circle cx=\"20\" cy=\"20\" r=\"19.5\" fill=\"" + badge.wave + "\" stroke=\"rgba(120,135,150,.45)\"/>" +
         "<g transform=\"translate(5.6 4.4) scale(1.3)\"><path d=\"" + themes.MARK.up + "\" fill=\"" + badge.up + "\"/>" +
         "<path d=\"" + themes.MARK.down + "\" fill=\"" + badge.down + "\"/></g></svg>";
       swatch.setAttribute("aria-pressed", key === config.accent ? "true" : "false");
@@ -4666,23 +4646,24 @@
       ".ba-toggle{position:relative;display:block;width:40px;height:40px;border:none;border-radius:50%;padding:0;background:none;cursor:pointer;transition:transform .16s ease}",
       ".ba-toggle:hover{transform:translateY(-1px)}",
       ".ba-toggle:active{transform:scale(.94)}",
-      ".ba-toggle svg{display:block;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 1px 1px rgba(20,32,43,.22)) drop-shadow(0 3px 6px rgba(20,32,43,.26))}",
+      ".ba-toggle svg{display:block;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 0 .6px rgba(0,0,0,.35)) drop-shadow(0 1px 3px rgba(0,0,0,.35))}",
       ".ba-up{fill:var(--ba-up)}.ba-down{fill:var(--ba-down)}",
       ".ba-toggle .ba-up{fill:var(--ba-badge-up)}.ba-toggle .ba-down{fill:var(--ba-badge-down)}",
-      ".ba-rim{fill:var(--ba-badge-rim);stroke:var(--ba-badge-rim);stroke-width:3.6;stroke-linejoin:round;transform-origin:10.2px 12px}",
+      ".ba-wave{fill:var(--ba-badge-wave);transform-origin:9px 12.14px}",
       // Off, and live pages, which the engine leaves alone: the same shape in
       // grey, so it can't pass for a badge that is working.
-      ".ba-toggle.ba-off .ba-up,.ba-toggle.ba-off .ba-down{fill:#8693a0}.ba-toggle.ba-off .ba-rim{fill:var(--ba-badge-off);stroke:var(--ba-badge-off)}",
+      ".ba-toggle.ba-off .ba-up,.ba-toggle.ba-off .ba-down{fill:#8693a0}.ba-toggle.ba-off .ba-wave{fill:var(--ba-badge-off)}",
       // Comparing servers: an arc circles the badge until the race is over,
       // seconds at most. Stalled or slow: a dot, which stays still.
       ".ba-toggle.ba-testing:before{content:'';position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(transparent 30%,var(--ba-fast));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:ba-spin 1s linear infinite}",
       ".ba-toggle.ba-warn:after{content:'';position:absolute;right:3px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--ba-badge-warn);box-shadow:0 0 0 2px var(--ba-badge-off)}",
       // The video moved to another server: the two pieces part and close once.
-      // The rim grows with them, by as much as keeps all three edges covered.
-      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-rim{animation:ba-part-rim .62s cubic-bezier(.3,.9,.3,1)}",
+      // The wave stretches across the cut by as much as they move, 3.3 units on
+      // 2.5, so its ends stay flush with both of them all the way.
+      ".ba-zap .ba-up{animation:ba-part-up .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-down{animation:ba-part-down .62s cubic-bezier(.3,.9,.3,1)}.ba-zap .ba-wave{animation:ba-part-wave .62s cubic-bezier(.3,.9,.3,1)}",
       "@keyframes ba-part-up{38%{transform:translate(-1.1px,-1.9px)}}",
       "@keyframes ba-part-down{38%{transform:translate(.55px,.95px)}}",
-      "@keyframes ba-part-rim{38%{transform:scale(1.183)}}",
+      "@keyframes ba-part-wave{0%,to{transform:rotate(-30deg) scaleY(1) rotate(30deg)}38%{transform:rotate(-30deg) scaleY(2.318) rotate(30deg)}}",
       // Hidden by visibility, so it can fade and still can't be reached by the
       // pointer or by Tab while it is closed.
       ".ba-panel{display:flex;visibility:hidden;opacity:0;transform:translateY(8px) scale(.94);transform-origin:calc(100% - 20px) calc(100% + 28px);transition:opacity .12s ease-in,transform .12s ease-in,visibility 0s .12s;flex-direction:column;position:absolute;right:0;bottom:50px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);border-radius:16px;background:var(--ba-surface);box-shadow:var(--ba-shadow);overflow:hidden;line-height:1.4}",
@@ -5062,9 +5043,6 @@
       closePanel();
     });
 
-    const gradients = document.createElement("div");
-    gradients.innerHTML = themes.GRADIENTS;
-
     [panel, toggle].forEach(function (part) {
       part.addEventListener("animationend", function (event) {
         if (event.animationName === "ba-part-down") {
@@ -5073,7 +5051,6 @@
       });
     });
     shadow.appendChild(style);
-    shadow.appendChild(gradients);
     shadow.appendChild(panel);
     shadow.appendChild(toggle);
     document.documentElement.appendChild(host);
